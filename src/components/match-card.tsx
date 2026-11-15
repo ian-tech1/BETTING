@@ -159,7 +159,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   ] as const;
 
   return (
-    <article className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
+    <article className="flex flex-col gap-3 rounded-card border border-line bg-[#142019] p-4 shadow-[0_12px_30px_rgba(0,0,0,0.18)]">
       <div className="flex items-start justify-between gap-3 text-sm text-muted">
         <p>
           {match.code} · {match.dateLabel} · {match.time} UK
@@ -220,22 +220,28 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           </div>
         ))}
       </div>
-      <div className="rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" role="status" aria-label="Visible fixture prediction and odds">
+      <div className="rounded-card border border-signal/60 bg-signal/10 p-3" role="status" aria-label="AI game prediction and odds">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-signal">AI recommendation</p>
             <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "PASS · verify data" : `${final.code} · ${selectionName(match, final.pick)}`}</p>
           </div>
-          <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.tier}<br />Scoreline model: {match.score}<br />{final.enginePick === final.aiPick ? "Engine + AI aligned" : "Engine / AI split"}</p>
+          <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% probability · {final.tier}<br />Estimated score: {match.score}</p>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px] sm:grid-cols-4">
+          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Agreement</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
+          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Confidence</p><p className="mt-1 font-semibold">{Math.round(final.band.stability * 100)}%</p></div>
+          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Risk</p><p className="mt-1 font-semibold">{Number.isFinite(shown) ? riskBand(shown) : "Unavailable"}</p></div>
+          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Models</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           {(["home", "draw", "away"] as const).map((pick) => (
-            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
-              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · FINAL" : ""}
+            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-signal bg-signal text-ink" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
+              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · AI PICK" : ""}
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-red-100/80">The highlighted FINAL outcome is selected automatically when it passes the model gate. PASS means the system does not recommend a single result.</p>
+        <p className="mt-2 text-[11px] text-muted">The lime outcome is the calculated recommendation. PASS means no single result cleared the model gate.</p>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">1 · {match.home.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("home", home.odds, `${match.id}:home:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>
@@ -243,7 +249,12 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         </div>
         <p className="mt-2 text-[11px] text-muted">Odds shown from {BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"} · open the odds panel to check exact public quotes.</p>
       </div>
-      <PredictionLab match={match} />
+      <details className="rounded-card border border-line bg-raised p-3">
+        <summary className="cursor-pointer list-none text-sm font-medium">Advanced prediction detail</summary>
+        <div className="mt-3">
+          <PredictionLab match={match} />
+        </div>
+      </details>
 
       <details
         className="max-w-full min-w-0 rounded-card border border-line bg-raised p-3"
@@ -431,17 +442,20 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           <PriceCell
             label="1"
             price={show1x2("home", home.odds, `${match.id}:home:${bookId}`)}
-            hot={market === "home"}
+            hot={final.pick === "home"}
+            onClick={() => toggleLeg(match.id, "home")}
           />
           <PriceCell
             label="X"
             price={show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}
-            hot={market === "draw"}
+            hot={final.pick === "draw"}
+            onClick={() => toggleLeg(match.id, "draw")}
           />
           <PriceCell
             label="2"
             price={show1x2("away", away.odds, `${match.id}:away:${bookId}`)}
-            hot={market === "away"}
+            hot={final.pick === "away"}
+            onClick={() => toggleLeg(match.id, "away")}
           />
         </div>
       </div>
@@ -509,7 +523,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       {injury ? <p className="text-sm text-muted">Absence: {injury}</p> : null}
 
       <section className="rounded-card border border-line p-3">
-        <p className="text-sm text-fg">Goals, corners and cards</p>
+        <p className="text-sm font-semibold text-fg">Goals · BTTS · Corners · Cards</p>
         <p className="mt-1 text-sm text-muted">
           About {match.extras.corners.toFixed(1)} corners, more for{" "}
           {match.extras.homeCorners >= match.extras.corners / 2
@@ -583,12 +597,12 @@ function namedOut(side: { short: string; out: string[] }) {
   return `${side.short} missing ${names.length}: ${names[0]}.`;
 }
 
-function PriceCell({ label, price, hot }: { label: string; price: string; hot: boolean }) {
+function PriceCell({ label, price, hot, onClick }: { label: string; price: string; hot: boolean; onClick: () => void }) {
   return (
-    <div className={"rounded-card px-2 py-2 " + (hot ? "bg-signal text-ink" : "bg-bg text-fg")}>
+    <button type="button" onClick={onClick} className={"rounded-card px-2 py-2 " + (hot ? "bg-signal text-ink" : "bg-bg text-fg")}>
       <p className="text-xs">{label}</p>
       <p className="font-display text-xl tabular-nums">{price}</p>
-    </div>
+    </button>
   );
 }
 

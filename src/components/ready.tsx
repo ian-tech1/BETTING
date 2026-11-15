@@ -1,5 +1,4 @@
 import { MatchCard } from "@/components/match-card";
-import { ExpandedFixtures } from "@/components/expanded-fixtures";
 import { groupMatchesByCompetition, isUpcomingMatch, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { BOOKS, LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
@@ -43,7 +42,6 @@ export function Ready() {
         <h1 className="font-display text-4xl">Ready games</h1>
         <p className="mt-2 text-sm text-muted">Future analysed games at {bookName}. Completed games are excluded.</p>
       </div>
-      <ExpandedFixtures window="today-tomorrow" />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
           No future game matches those filters. Widen the edge or turn off value-only.

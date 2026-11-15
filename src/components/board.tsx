@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { MatchCard } from "@/components/match-card";
-import { ExpandedFixtures } from "@/components/expanded-fixtures";
 import { groupMatchesByCompetition, isUpcomingMatch, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
@@ -49,7 +48,6 @@ export function Board() {
         <h1 className="font-display text-4xl">Upcoming games</h1>
         <p className="mt-2 text-sm text-muted">Games still to be played, grouped by competition. Completed games are excluded.</p>
       </div>
-      <ExpandedFixtures window="future" />
       <DatePicker selectedDate={selectedDate} setSelectedDate={setSelectedDate} availableDates={availableDates} />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
