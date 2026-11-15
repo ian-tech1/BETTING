@@ -77,7 +77,7 @@ function ExpandedFixtureOdds({ matchId }: { matchId: string }) {
   );
 }
 
-export function ExpandedFixtures() {
+export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "today-tomorrow" | "future" }) {
   const league = useDesk((state) => state.league);
   const sortKey = useDesk((state) => state.sortKey);
   const setLeague = useDesk((state) => state.setLeague);
@@ -93,6 +93,8 @@ export function ExpandedFixtures() {
   const selectedCompetition = feed?.competitions.find((item) => item.code === active);
   const rows = (feed?.fixtures ?? [])
     .filter((fixture) => {
+      if (feed && window === "today-tomorrow" && fixture.date !== feed.today && fixture.date !== feed.tomorrow) return false;
+      if (feed && window === "future" && fixture.date <= feed.tomorrow) return false;
       if (active !== "ALL" && fixture.code !== active) return false;
       if (selectedDate !== "ALL" && fixture.date !== selectedDate) return false;
       if (selectedMonth !== "ALL" && !fixture.date.startsWith(selectedMonth)) return false;
@@ -138,10 +140,10 @@ export function ExpandedFixtures() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-signal">
-              Live games · today and tomorrow
+              {window === "today-tomorrow" ? "Ready games · today and tomorrow" : "Upcoming games · after tomorrow"}
             </p>
-            <h2 className="mt-1 font-display text-2xl">Upcoming games by competition</h2>
-            <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by date and competition. Open a game for its prediction details.</p>
+            <h2 className="mt-1 font-display text-2xl">{window === "today-tomorrow" ? "Today and tomorrow by competition" : "Future games by competition"}</h2>
+            <p className="mt-2 text-sm text-muted">{window === "today-tomorrow" ? "Only games scheduled today or tomorrow are shown." : "Only games after tomorrow are shown."} Open a game for its prediction details.</p>
           </div>
           {feed ? (
             <span className="rounded-full border border-line bg-surface px-3 py-2 text-sm tabular-nums text-fg">
@@ -162,13 +164,13 @@ export function ExpandedFixtures() {
         ) : (
           <div className="mt-4 flex flex-col gap-3">
             <p className="text-xs text-muted">
-              {feed.fixtures.length + 152} games available in this window: 152 bundled cards plus {feed.fixtures.length} live entries across{" "}
+              {rows.length} games available in this window across{" "}
               {feed.competitions.filter((item) => item.count > 0).length} supported competitions,{" "}
               {feed.from}–{feed.through}. {feed.liveProvider ? "Live provider rows are merged here first, with source labels and kickoff times." : "Configured live providers returned no rows; the public schedule fallback is shown."}
             </p>
             <div className="flex flex-wrap items-center gap-2" aria-label="Game date selector">
               <span className="text-xs font-medium text-fg">Browse games:</span>
-              <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">All upcoming</button>
+              <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">{window === "today-tomorrow" ? "Today + tomorrow" : "All future"}</button>
               <button type="button" onClick={() => { setSelectedDate(new Date().toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Today</button>
               <button type="button" onClick={() => { const date = new Date(); date.setUTCDate(date.getUTCDate() + 1); setSelectedDate(date.toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Tomorrow</button>
               <label className="flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs text-muted">Date <input type="date" value={selectedDate === "ALL" ? "" : selectedDate} min={feed.from} max={feed.through} onChange={(event) => { setSelectedDate(event.target.value || "ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="bg-transparent text-fg outline-none" /></label>
@@ -216,8 +218,7 @@ export function ExpandedFixtures() {
         )}
         {error ? (
           <p role="status" className="mt-3 text-sm text-muted">
-            The public schedule source could not be reached. The 152 bundled games remain
-            available.
+            The live schedule source could not be reached. No live rows are being invented.
           </p>
         ) : null}
         {feed?.unavailable.length && rows.length === 0 ? (
