@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Star } from "lucide-react";
 import { FormPills, SplitBar } from "@/components/bits";
 import { PredictionLab } from "@/components/prediction-lab";
@@ -125,6 +125,9 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   };
   const stake = isDemo ? suggestedStake(edgeForStake, bankroll) : 0;
   const onSlip = legs.some((leg) => leg.matchId === match.id && leg.market === market);
+  useEffect(() => {
+    if (!onSlip && final.tier !== "PASS") toggleLeg(match.id, final.pick);
+  }, [final.pick, final.tier, match.id, onSlip, toggleLeg]);
   const marks = matchMarks(match.lambdaHome, match.lambdaAway);
   const injury = [...match.home.out, ...match.away.out].find(
     (item) => !/no new|no senior|no confirmed/i.test(item),
@@ -146,6 +149,14 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       return p;
     }).reduce((a, b) => a + b, 0);
   const dnb = (side: number, other: number) => 1 / Math.max(0.05, side / (side + other));
+  const marketOverround = (1 / home.odds + 1 / draw.odds + 1 / away.odds) * 100;
+  const accuracyChecks = [
+    ["Form", `${points(match.home.form)}–${points(match.away.form)}`],
+    ["xG gap", `${(match.lambdaHome - match.lambdaAway).toFixed(2)}`],
+    ["Market", `${marketOverround.toFixed(0)}% margin`],
+    ["Availability", injury ? "Caution" : "Clear"],
+    ["Consensus", final.enginePick === final.aiPick ? "Aligned" : "Split"],
+  ] as const;
 
   return (
     <article className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
@@ -201,6 +212,14 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       </div>
 
       <SplitBar match={match} />
+      <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-5" aria-label="Five accuracy checks">
+        {accuracyChecks.map(([label, value]) => (
+          <div key={label} className="rounded-card border border-line bg-raised px-2 py-2">
+            <p className="text-muted">{label}</p>
+            <p className="mt-1 font-medium text-fg">{value}</p>
+          </div>
+        ))}
+      </div>
       <div className="rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" role="status" aria-label="Visible fixture prediction and odds">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -216,7 +235,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-red-100/80">Select the highlighted FINAL outcome to add it to your slip. PASS means the system does not recommend a single result.</p>
+        <p className="mt-2 text-[11px] text-red-100/80">The highlighted FINAL outcome is selected automatically when it passes the model gate. PASS means the system does not recommend a single result.</p>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">1 · {match.home.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("home", home.odds, `${match.id}:home:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>

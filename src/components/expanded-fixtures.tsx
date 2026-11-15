@@ -5,6 +5,7 @@ import { useDesk } from "@/lib/desk-store";
 import { MATCHES } from "@/lib/price";
 import { buildAdvancedReport, predictorPickLabel } from "@/lib/advanced-predictors";
 import { lookupBoardOdds, type BoardOddsComparison } from "@/lib/bookmaker-odds";
+import { FormPills } from "@/components/bits";
 
 const XBET_URL = "https://1xbet.com/en/line/football";
 const PAGE_SIZE = 2000;
@@ -267,16 +268,18 @@ export function ExpandedFixtures() {
                         })}
                       </time>
                     </div>
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                      <p className="break-words font-semibold leading-snug text-fg">
-                        {fixture.home}
-                      </p>
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+                      <div>
+                        <p className="break-words font-semibold leading-snug text-fg">{fixture.home}</p>
+                        <FormPills form={fixtureModel(fixture.home, fixture.away)?.home.form ?? []} />
+                      </div>
                       <span className="rounded-full bg-surface px-2 py-1 text-xs text-muted">
                         vs
                       </span>
-                      <p className="break-words text-right font-semibold leading-snug text-fg">
-                        {fixture.away}
-                      </p>
+                      <div className="text-right">
+                        <p className="break-words font-semibold leading-snug text-fg">{fixture.away}</p>
+                        <div className="flex justify-end"><FormPills form={fixtureModel(fixture.home, fixture.away)?.away.form ?? []} /></div>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs text-muted">
                       {fixture.round ? <span>{fixture.round}</span> : null}

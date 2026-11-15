@@ -10,6 +10,7 @@ import { useDesk } from "@/lib/desk-store";
 import { useConsensus } from "@/lib/use-consensus";
 import { liveConsensus } from "@/lib/consensus";
 import { ConsensusBadge } from "@/components/consensus-badge";
+import { FormPills } from "@/components/bits";
 
 type LiveFilter = "all" | "level" | "home" | "away";
 
@@ -173,10 +174,10 @@ function LiveCard({
           {clock.label}
         </p>
       </div>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <p className="min-w-0 font-medium">{match.home.name}</p>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
+        <div className="min-w-0"><p className="font-medium">{match.home.name}</p><FormPills form={match.home.form} /></div>
         <p className="font-display text-4xl tabular-nums">{clock.minute < 0 ? "–" : `${score.home}–${score.away}`}</p>
-        <p className="min-w-0 text-right font-medium">{match.away.name}</p>
+        <div className="min-w-0 text-right"><p className="font-medium">{match.away.name}</p><div className="flex justify-end"><FormPills form={match.away.form} /></div></div>
       </div>
       <div className="flex h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
         <div className="bg-signal" style={{ width: `${((play.liveXgH / split) * 100).toFixed(1)}%` }} />

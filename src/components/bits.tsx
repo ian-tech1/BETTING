@@ -3,21 +3,25 @@ import { pct } from "@/lib/format";
 import type { PricedMatch } from "@/lib/price";
 
 export function FormPills({ form }: { form: FormMark[] }) {
+  const marks: (FormMark | null)[] = [...form.slice(-5)];
+  while (marks.length < 5) marks.unshift(null);
   return (
     <div className="flex gap-1" aria-label="Last five">
-      {form.map((mark, index) => (
+      {marks.map((mark, index) => (
         <span
-          key={`${mark}-${index}`}
+          key={`${mark ?? "pending"}-${index}`}
           className={
             "flex size-6 items-center justify-center rounded-full text-xs font-medium " +
             (mark === "W"
               ? "bg-signal text-ink"
               : mark === "D"
                 ? "bg-raised text-fg"
-                : "bg-line text-muted")
+                : mark === "L"
+                  ? "bg-line text-muted"
+                  : "border border-dashed border-line text-muted")
           }
         >
-          {mark}
+          {mark ?? "·"}
         </span>
       ))}
     </div>

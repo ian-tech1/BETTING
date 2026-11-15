@@ -147,7 +147,7 @@ export const useDesk = create<DeskState>((set, get) => ({
   showKes: false,
   oddsFormat: "decimal",
   marketFocus: "1x2",
-  sortKey: "edge",
+  sortKey: "kickoff",
   minEdge: 0,
   onlyValue: false,
   onlyDesk: false,
@@ -266,7 +266,7 @@ export function clearPrivate() {
     showKes: false,
     oddsFormat: "decimal",
     marketFocus: "1x2",
-    sortKey: "edge",
+    sortKey: "kickoff",
     minEdge: 0,
     onlyValue: false,
     onlyDesk: false,
@@ -362,7 +362,7 @@ function hydrate(parsed: Saved) {
     parsed.sortKey === "edge" ||
     parsed.sortKey === "competition"
       ? parsed.sortKey
-      : "edge";
+      : "kickoff";
   const minEdge = parsed.minEdge === 2 || parsed.minEdge === 4 ? parsed.minEdge : 0;
   const league: LeagueFilter =
     typeof parsed.league === "string" && (LEAGUE_CODES as readonly string[]).includes(parsed.league)

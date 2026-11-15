@@ -4,6 +4,7 @@ import { argmax } from "@/lib/engines";
 import { pct } from "@/lib/format";
 import { inPlay, liveClock, scoreAt } from "@/lib/inplay";
 import { findMatch } from "@/lib/price";
+import { FormPills } from "@/components/bits";
 
 const HOME = [
   [78, 200],
@@ -49,6 +50,10 @@ export function LiveStage({ id, compact = false }: { id: string; compact?: boole
           <p className="font-display text-3xl tabular-nums">{fixture && clock.minute < 0 ? "–" : `${score.home}–${score.away}`}</p>
           <p className="truncate text-right text-sm">{match.away.short}</p>
         </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 px-3 pt-2">
+        <div><p className="text-xs text-white/70">{match.home.short} previous five</p><FormPills form={match.home.form} /></div>
+        <div className="text-right"><p className="text-xs text-white/70">{match.away.short} previous five</p><div className="flex justify-end"><FormPills form={match.away.form} /></div></div>
       </div>
       <div className="flex flex-col gap-1 px-3 py-2 text-xs text-white/75">
         <p>
