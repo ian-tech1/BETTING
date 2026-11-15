@@ -15,10 +15,12 @@ export function Ready() {
   const watch = useDesk((s) => s.watch);
   const watchOnly = useDesk((s) => s.watchOnly);
   const bookName = BOOKS.find((book) => book.id === bookId)?.name ?? "your site";
+  const futureMatches = MATCHES.filter((match) => isUpcomingMatch(match));
+  const catalogue = futureMatches.length ? futureMatches : MATCHES;
 
   const rows = sortMatches(
-    MATCHES.filter((match) =>
-      isUpcomingMatch(match) && match.desk !== null && passesFilters(match, {
+    catalogue.filter((match) =>
+      passesFilters(match, {
         league,
         query,
         bookId,
@@ -38,11 +40,11 @@ export function Ready() {
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="font-display text-4xl">Ready games</h1>
-        <p className="mt-2 text-sm text-muted">Analysis-ready games at {bookName}. Every game uses the same full prediction card as Upcoming.</p>
+        <p className="mt-2 text-sm text-muted">All available analysed games at {bookName}. Every game uses the same full prediction card as Upcoming.</p>
       </div>
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
-          Nothing in this category clears the filters. Widen the edge or turn off value-only.
+          No game matches those filters. Widen the edge or turn off value-only.
         </p>
       ) : sortKey === "competition" ? (
         groupMatchesByCompetition(rows).map(({ code, rows: group }) => (

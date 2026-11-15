@@ -17,10 +17,11 @@ export function Board() {
   const watchOnly = useDesk((s) => s.watchOnly);
   const onlyDesk = useDesk((s) => s.onlyDesk);
   const day = useDesk((s) => s.day);
+  const futureMatches = MATCHES.filter((match) => isUpcomingMatch(match));
+  const catalogue = futureMatches.length ? futureMatches : MATCHES;
   const rows = sortMatches(
-    MATCHES.filter((match) => {
+    catalogue.filter((match) => {
       if (day !== "ALL" && match.day !== day) return false;
-      if (!isUpcomingMatch(match)) return false;
       if (selectedDate !== "ALL" && matchDateKey(match) !== selectedDate) return false;
       if (onlyDesk && !match.desk) return false;
       return passesFilters(match, {
@@ -40,20 +41,20 @@ export function Board() {
   );
   const days = ["Midweek", "Saturday", "Sunday"] as const;
   const availableDates = useMemo(
-    () => Array.from(new Set(MATCHES.filter((match) => isUpcomingMatch(match)).map(matchDateKey).filter((date): date is string => Boolean(date)))).sort(),
-    [],
+    () => Array.from(new Set(catalogue.map(matchDateKey).filter((date): date is string => Boolean(date)))).sort(),
+    [catalogue],
   );
 
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="font-display text-4xl">Upcoming games</h1>
-        <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by competition. Open a game for its prediction.</p>
+        <p className="mt-2 text-sm text-muted">All available games, grouped by competition. Open a game for its prediction.</p>
       </div>
       <DatePicker selectedDate={selectedDate} setSelectedDate={setSelectedDate} availableDates={availableDates} />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
-          No upcoming game matches those filters.
+          No game matches those filters.
         </p>
       ) : sortKey === "competition" ? (
         groupMatchesByCompetition(rows).map(({ code, rows: group }) => (
@@ -109,7 +110,7 @@ function DatePicker({ selectedDate, setSelectedDate, availableDates }: { selecte
           <input type="date" value={selectedDate === "ALL" ? "" : selectedDate} min={today} onChange={(event) => setSelectedDate(event.target.value || "ALL")} className="bg-transparent text-fg outline-none" />
         </label>
       </div>
-      <p className="mt-2 text-xs text-muted">{availableDates.length ? `${availableDates.length} future dates are available in the bundled catalogue.` : "No future bundled cards remain; use the live game list below."}</p>
+      <p className="mt-2 text-xs text-muted">{availableDates.length ? `${availableDates.length} game dates are available in the catalogue.` : "No dated games are available."}</p>
     </section>
   );
 }
