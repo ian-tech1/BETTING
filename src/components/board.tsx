@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { MatchCard } from "@/components/match-card";
-import { groupMatchesByCompetition, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
+import { groupMatchesByCompetition, isUpcomingMatch, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
 
@@ -17,7 +17,7 @@ export function Board() {
   const watchOnly = useDesk((s) => s.watchOnly);
   const onlyDesk = useDesk((s) => s.onlyDesk);
   const day = useDesk((s) => s.day);
-  const catalogue = MATCHES;
+  const catalogue = MATCHES.filter((match) => isUpcomingMatch(match));
   const filteredRows = catalogue.filter((match) => {
       if (day !== "ALL" && match.day !== day) return false;
       if (selectedDate !== "ALL" && matchDateKey(match) !== selectedDate) return false;
@@ -34,7 +34,7 @@ export function Board() {
       });
     });
   const rows = sortMatches(
-    filteredRows.length ? filteredRows : catalogue,
+    filteredRows,
     sortKey,
     bookId,
     marketFocus,
@@ -46,12 +46,12 @@ export function Board() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="font-display text-4xl">Upcoming games</h1>
-        <p className="mt-2 text-sm text-muted">All available games, grouped by competition. Open a game for its prediction.</p>
+        <p className="mt-2 text-sm text-muted">Games still to be played, grouped by competition. Completed games are excluded.</p>
       </div>
       <DatePicker selectedDate={selectedDate} setSelectedDate={setSelectedDate} availableDates={availableDates} />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
-          No game matches those filters.
+          No future game matches those filters.
         </p>
       ) : sortKey === "competition" ? (
         groupMatchesByCompetition(rows).map(({ code, rows: group }) => (
