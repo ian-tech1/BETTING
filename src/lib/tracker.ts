@@ -35,6 +35,41 @@ export type PredictionRow = {
   sourceSnapshot?: Record<string, JsonValue>;
 };
 
+export type ModelPerformance = { id: string; name: string; n: number; hits: number; hitRate: number; brier: number; logLoss: number };
+
+/** Scores only immutable per-model snapshots captured before kickoff. Older rows are excluded. */
+export function modelPerformance(rows: PredictionRow[]): ModelPerformance[] {
+  const grouped = new Map<string, { name: string; values: { p: Triple; result: Side }[] }>();
+  for (const row of rows) {
+    if (!row.result || !isPreMatch(row)) continue;
+    const raw = row.sourceSnapshot?.advancedModels;
+    if (!Array.isArray(raw)) continue;
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const value = item as { id?: unknown; name?: unknown; probabilities?: Partial<Triple> };
+      const p = value.probabilities;
+      if (!value.id || !p || ![p.home, p.draw, p.away].every((x) => typeof x === "number" && Number.isFinite(x))) continue;
+      const id = String(value.id);
+      const bucket = grouped.get(id) ?? { name: String(value.name ?? id), values: [] };
+      bucket.values.push({ p: { home: Number(p.home), draw: Number(p.draw), away: Number(p.away) }, result: row.result });
+      grouped.set(id, bucket);
+    }
+  }
+  return [...grouped.entries()].map(([id, bucket]) => {
+    const n = bucket.values.length;
+    const hits = bucket.values.filter((x) => argmaxTriple(x.p) === x.result).length;
+    return {
+      id, name: bucket.name, n, hits, hitRate: n ? hits / n : NaN,
+      brier: n ? bucket.values.reduce((sum, x) => sum + SIDES.reduce((s, side) => s + (x.p[side] - (side === x.result ? 1 : 0)) ** 2, 0), 0) / n : NaN,
+      logLoss: n ? -bucket.values.reduce((sum, x) => sum + Math.log(Math.max(x.p[x.result], 1e-9)), 0) / n : NaN,
+    };
+  }).sort((a, b) => (Number.isFinite(a.brier) ? a.brier : Infinity) - (Number.isFinite(b.brier) ? b.brier : Infinity));
+}
+
+function argmaxTriple(p: Triple): Side {
+  return SIDES.reduce((best, side) => p[side] > p[best] ? side : best, "home" as Side);
+}
+
 const ms = (iso: string) => Date.parse(iso);
 
 /* ---------- protection against post-match information ---------- */

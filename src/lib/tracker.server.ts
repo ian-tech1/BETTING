@@ -3,6 +3,7 @@ import { env } from "./env.server";
 import { getSql, ensureDbReady } from "./db";
 import { MATCHES, kickoffMs } from "./price";
 import { buildConsensus } from "./consensus";
+import { buildAdvancedReport } from "./advanced-predictors";
 import { canRecord, pairResult, MODEL_VERSION, type FeedResult, type JsonValue, type PredictionRow, type Side } from "./tracker";
 import { closingLineComparison, oddsMovement } from "./analysis";
 import type { Triple } from "./engines";
@@ -177,6 +178,7 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       });
     } catch { /* a failed source leaves the explicit missing-data PASS in place */ }
     const c = buildConsensus(m.home, m.away, { history, league: m.league, signals });
+    const advanced = buildAdvancedReport(m.home, m.away);
     const sourceSnapshot = {
       observedAt: new Date(nowMs).toISOString(),
       used: signals.used,
@@ -189,6 +191,14 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       weather: signals.weather ?? null,
       oddsMovement: signals.oddsMovement ?? null,
       market: signals.market ?? null,
+      advancedModels: advanced.models.map((model) => ({
+        id: model.id,
+        name: model.name,
+        probabilities: model.probabilities,
+      })),
+      advancedEnsemble: advanced.ensemble,
+      advancedAgreement: advanced.agreementRate,
+      advancedRiskFlags: advanced.riskFlags,
     };
     const hash = createHash("sha256").update(JSON.stringify({ v: MODEL_VERSION, home: m.home, away: m.away, sourceSnapshot })).digest("hex").slice(0, 16);
     const inserted = await sql<{ match_id: string }>`insert into prediction_log

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getTracker, syncTracker, type TrackerSnapshot, type TrackerView } from "@/lib/tracker-fn";
-import { buildDashboard, toCsv, topCorrect, tipCovered, type PredictionRow } from "@/lib/tracker";
+import { buildDashboard, modelPerformance, toCsv, topCorrect, tipCovered, type PredictionRow } from "@/lib/tracker";
 import { MIN_SAMPLE } from "@/lib/backtest";
 
 const pc = (x: number) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : "n/a");
@@ -81,6 +81,7 @@ export function PerformanceDashboard() {
   useEffect(load, [load]);
 
   const d = useMemo(() => (snap ? buildDashboard(snap.rows) : null), [snap]);
+  const models = useMemo(() => (snap ? modelPerformance(snap.rows) : []), [snap]);
   const marketSummary = useMemo(() => {
     const benchmarks = snap?.marketBenchmarks ?? [];
     const movement = benchmarks.filter((row) => row.movement !== null);
@@ -164,6 +165,33 @@ export function PerformanceDashboard() {
               <p className="mt-1 text-muted">{syncSummary.settling.note}</p>
             </div>
           ) : null}
+
+          <div>
+            <h3 className="font-medium">Individual AI model performance</h3>
+            <p className="mt-1 text-xs text-muted">Scores use each model’s immutable pre-kickoff probability snapshot. Older forecasts without a snapshot are not backfilled.</p>
+            {models.length ? (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[38rem] text-xs">
+                  <thead className="text-muted"><tr>
+                    <th className="pb-1 pr-2 text-left font-normal">Model</th>
+                    <th className="pb-1 pr-2 text-right font-normal">n</th>
+                    <th className="pb-1 pr-2 text-right font-normal">Hit rate</th>
+                    <th className="pb-1 pr-2 text-right font-normal">Brier ↓</th>
+                    <th className="pb-1 text-right font-normal">Log loss ↓</th>
+                  </tr></thead>
+                  <tbody>{models.map((model) => (
+                    <tr key={model.id} className="border-t border-line">
+                      <td className="py-1.5 pr-2">{model.name}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{model.n}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{pc(model.hitRate)}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{num(model.brier)}</td>
+                      <td className="py-1.5 text-right tabular-nums">{num(model.logLoss)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            ) : <p className="mt-1 text-xs text-muted">No settled forecasts with individual-model snapshots are available yet. New pre-kickoff syncs will populate this table.</p>}
+          </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Tile label="Forecasts logged" value={d.counts.recorded} hint={Number.isFinite(d.avgLeadHours) ? `avg ${d.avgLeadHours.toFixed(1)} h before kick-off` : undefined} />
