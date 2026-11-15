@@ -1,81 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { LEAGUE_CODES, type Side } from "@/data/weekend";
-import { getExpandedFixtures, type ExpandedFixtureFeed } from "@/lib/global-fixtures";
+import { LEAGUE_CODES } from "@/data/weekend";
+import { fixtureAsPricedMatch, getExpandedFixtures, type ExpandedFixtureFeed } from "@/lib/global-fixtures";
 import { useDesk } from "@/lib/desk-store";
-import { MATCHES } from "@/lib/price";
-import { buildAdvancedReport, predictorPickLabel } from "@/lib/advanced-predictors";
-import { lookupBoardOdds, type BoardOddsComparison } from "@/lib/bookmaker-odds";
-import { FormPills } from "@/components/bits";
-
-const XBET_URL = "https://1xbet.com/en/line/football";
+import { MatchCard } from "@/components/match-card";
 const PAGE_SIZE = 2000;
-
-function normalizedTeam(value: string) {
-  return value.toLowerCase().replace(/\b(fc|afc|cf|sc|the)\b/g, "").replace(/[^a-z0-9]/g, "");
-}
-
-function fixtureModel(home: string, away: string) {
-  const normalize = normalizedTeam;
-  return MATCHES.find((match) => {
-    const homeName = normalize(match.home.name);
-    const awayName = normalize(match.away.name);
-    const wantedHome = normalize(home);
-    const wantedAway = normalize(away);
-    return (homeName === wantedHome || homeName.includes(wantedHome) || wantedHome.includes(homeName)) &&
-      (awayName === wantedAway || awayName.includes(wantedAway) || wantedAway.includes(awayName));
-  });
-}
-
-function limitedSide(name: string): Side {
-  return { name, short: name, pos: 10, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] };
-}
-
-function fairOdds(report: ReturnType<typeof buildAdvancedReport>) {
-  return { home: (1 / Math.max(report.ensemble.home, 0.01)).toFixed(2), draw: (1 / Math.max(report.ensemble.draw, 0.01)).toFixed(2), away: (1 / Math.max(report.ensemble.away, 0.01)).toFixed(2) };
-}
-
-function ExpandedFixtureOdds({ matchId }: { matchId: string }) {
-  const [quote, setQuote] = useState<BoardOddsComparison | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function checkOdds() {
-    if (loading || quote) return;
-    setLoading(true);
-    setFailed(false);
-    try {
-      setQuote(await lookupBoardOdds({ data: matchId }));
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const available = quote?.betika.odds ?? quote?.sportpesa.odds;
-  const source = quote?.betika.odds ? "Betika" : quote?.sportpesa.odds ? "SportPesa reference" : null;
-  return (
-    <div className="mt-3 border-t border-line pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-medium text-fg">Verified 1X2 odds check</p>
-        <button type="button" onClick={() => void checkOdds()} disabled={loading || !!quote} className="min-h-9 rounded-full border border-line px-3 text-xs disabled:opacity-60">
-          {loading ? "Checking odds…" : quote ? "Odds checked" : "Check available odds"}
-        </button>
-      </div>
-      {failed ? <p className="mt-2 text-xs text-muted">Odds check failed. No estimated or demo prices are substituted.</p> : null}
-      {quote ? available ? (
-        <>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-            <span className="rounded bg-raised p-2">1 · {available.home.toFixed(2)}</span>
-            <span className="rounded bg-raised p-2">X · {available.draw.toFixed(2)}</span>
-            <span className="rounded bg-raised p-2">2 · {available.away.toFixed(2)}</span>
-          </div>
-          <p className="mt-1 text-[11px] text-muted">{source} · {quote.betika.odds ? quote.betika.freshness : quote.sportpesa.freshness}. Verify with bookmaker before use.</p>
-        </>
-      ) : <p className="mt-2 text-xs text-muted">No exact current 1X2 quote was returned. {quote.betika.detail} {quote.sportpesa.detail}</p> : null}
-    </div>
-  );
-}
 
 export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "today-tomorrow" | "future" }) {
   const league = useDesk((state) => state.league);
@@ -251,87 +179,7 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
                         {fixture.competition} · {visibleRows.filter((row) => row.date === fixture.date && row.competition === fixture.competition).length} games
                       </h4>
                     ) : null}
-                    <article
-                    className="grid gap-3 rounded-card border border-line bg-raised p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="max-w-[70%] truncate rounded-full border border-line px-3 py-1 text-xs font-medium text-signal">
-                        {fixture.competition}
-                      </span>
-                      <time
-                        className="shrink-0 text-xs tabular-nums text-muted"
-                        dateTime={fixture.date}
-                      >
-                        {new Date(`${fixture.date}T12:00:00Z`).toLocaleDateString(undefined, {
-                          day: "numeric",
-                          month: "short",
-                          timeZone: "UTC",
-                        })}
-                      </time>
-                    </div>
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-                      <div>
-                        <p className="break-words font-semibold leading-snug text-fg">{fixture.home}</p>
-                        <FormPills form={fixtureModel(fixture.home, fixture.away)?.home.form ?? []} />
-                      </div>
-                      <span className="rounded-full bg-surface px-2 py-1 text-xs text-muted">
-                        vs
-                      </span>
-                      <div className="text-right">
-                        <p className="break-words font-semibold leading-snug text-fg">{fixture.away}</p>
-                        <div className="flex justify-end"><FormPills form={fixtureModel(fixture.home, fixture.away)?.away.form ?? []} /></div>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 text-xs text-muted">
-                      {fixture.round ? <span>{fixture.round}</span> : null}
-                      <span>{fixture.kickoffAt ? `Kickoff ${new Date(fixture.kickoffAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Kickoff time unavailable"}</span>
-                      {fixture.sourceKind === "api-football" ? <span className="text-emerald-300">API-Football</span> : null}
-                      {fixture.sourceKind === "odds-api" ? <span className="text-emerald-300">Odds API</span> : null}
-                      {fixture.sourceKind === "betika-public" ? <span className="text-emerald-300">Betika public schedule</span> : null}
-                    </div>
-                    <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-3">
-                      <a
-                        href={fixture.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-10 items-center rounded-full border border-line px-3 text-xs text-fg"
-                      >
-                        Game source
-                      </a>
-                      <a
-                        href={XBET_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-10 items-center rounded-full bg-signal px-3 text-xs font-medium text-ink"
-                      >
-                        Check 1xBet Global
-                      </a>
-                    </div>
-                    {(() => {
-                      const modeled = fixtureModel(fixture.home, fixture.away);
-                      const report = buildAdvancedReport(modeled?.home ?? limitedSide(fixture.home), modeled?.away ?? limitedSide(fixture.away));
-                      const odds = fairOdds(report);
-                      const limited = !modeled;
-                      return (
-                        <div className={`rounded-card border p-3 ${limited ? "border-amber-400/60 bg-amber-950/20" : "border-line bg-surface"}`}>
-                          <p className="text-xs font-semibold uppercase tracking-wide text-signal">Game analysis · 25-model ensemble</p>
-                          {limited ? <p className="mt-1 text-xs text-amber-100">Limited-data proxy: no exact bundled team record matched this schedule row.</p> : null}
-                          <p className="mt-1 text-sm font-medium text-fg">Lean: {predictorPickLabel(report.pick, fixture.home, fixture.away)} · {Math.round(report.ensemble[report.pick] * 100)}%</p>
-                          <p className="mt-1 text-xs text-muted">Home / draw / away: {Math.round(report.ensemble.home * 100)}% / {Math.round(report.ensemble.draw * 100)}% / {Math.round(report.ensemble.away * 100)}% · {report.agreement}/{report.models.length} formulas agree.</p>
-                          <p className="mt-1 text-xs text-muted">Recent form: {modeled ? `${fixture.home} ${modeled.home.form.join(" · ")} · ${fixture.away} ${modeled.away.form.join(" · ")}` : "Unavailable from the bundled team record; verify current form before using this row."}</p>
-                          <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs"><span className="rounded bg-raised p-2">1 · {odds.home}</span><span className="rounded bg-raised p-2">X · {odds.draw}</span><span className="rounded bg-raised p-2">2 · {odds.away}</span></div>
-                          <p className="mt-1 text-[11px] text-muted">Model-fair odds only · not bookmaker odds. {modeled ? "Check the game source below for live prices." : "Limited-data proxy; do not treat as a verified market quote."}</p>
-                          {modeled ? <ExpandedFixtureOdds matchId={modeled.id} /> : null}
-                          <div className="mt-2 flex flex-wrap gap-3 text-xs">
-                            <a href="https://www.betika.com/en-ke/" target="_blank" rel="noreferrer" className="text-signal underline">Open Betika</a>
-                            <a href="https://www.ke.sportpesa.com/" target="_blank" rel="noreferrer" className="text-signal underline">Open SportPesa</a>
-                            <a href={XBET_URL} target="_blank" rel="noreferrer" className="text-signal underline">Open 1xBet</a>
-                          </div>
-                          <p className="mt-2 text-[11px] text-muted">Model probabilities are estimates, not guaranteed accuracy. Verified bookmaker odds remain separate from model-fair odds.</p>
-                        </div>
-                      );
-                    })()}
-                    </article>
+                    <MatchCard match={fixtureAsPricedMatch(fixture)} />
                   </Fragment>
                 ))}
               </div>

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { KICKOFF_ISO } from "@/data/kickoffs";
-import { MATCHES } from "@/lib/price";
+import { MATCHES, priceMatch, type PricedMatch } from "@/lib/price";
+import type { LeagueCode, RawMatch, Side } from "@/data/weekend";
 import { env } from "@/lib/env.server";
 import { parseBetikaKickoff } from "@/lib/jackpot-utils";
 
@@ -53,6 +54,33 @@ export type ExpandedFixtureFeed = {
   tomorrow: string;
   liveProvider: boolean;
 };
+
+function limitedSide(name: string): Side {
+  return { name, short: name, pos: 0, form: [], xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [] };
+}
+
+function fixtureDateLabel(date: string, kickoffAt?: string | null) {
+  const instant = kickoffAt ? new Date(kickoffAt) : new Date(`${date}T12:00:00Z`);
+  return instant.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** Converts a verified provider fixture into the existing shared card model. */
+export function fixtureAsPricedMatch(fixture: ExpandedFixture): PricedMatch {
+  const kickoff = fixture.kickoffAt ? new Date(fixture.kickoffAt) : new Date(`${fixture.date}T12:00:00Z`);
+  const weekday = kickoff.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+  const raw: RawMatch = {
+    id: fixture.id,
+    league: fixture.competition,
+    code: (fixture.code in { EPL: true, CHP: true, BUN: true, LAL: true, FRA: true, SEA: true, ERE: true, POR: true } ? fixture.code : "EPL") as LeagueCode,
+    day: weekday === "Saturday" || weekday === "Sunday" ? weekday : "Midweek",
+    dateLabel: fixtureDateLabel(fixture.date, fixture.kickoffAt),
+    time: fixture.kickoffAt ? kickoff.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) : "—",
+    venue: "Unavailable",
+    home: limitedSide(fixture.home),
+    away: limitedSide(fixture.away),
+  };
+  return priceMatch(raw);
+}
 
 let cache: { at: number; feed: ExpandedFixtureFeed } | undefined;
 
