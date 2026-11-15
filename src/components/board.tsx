@@ -39,7 +39,6 @@ export function Board() {
     bookId,
     marketFocus,
   );
-  const competitionCount = new Set(MATCHES.map((match) => match.code)).size;
   const days = ["Midweek", "Saturday", "Sunday"] as const;
   const availableDates = useMemo(
     () => Array.from(new Set(MATCHES.filter((match) => isUpcomingMatch(match)).map(matchDateKey).filter((date): date is string => Boolean(date)))).sort(),
@@ -50,13 +49,7 @@ export function Board() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="font-display text-4xl">Upcoming games</h1>
-        <p className="mt-2 max-w-2xl text-pretty text-muted">
-          {rows.length} of {MATCHES.length} bundled fixture cards in this view across{" "}
-          {competitionCount} competitions. {MATCHES.filter((match) => match.desk).length} have an
-          illustrative demo price in the 1.70–3.75 band. The expanded schedule below merges live
-          API-Football, The Odds API, and Betika public schedule rows for current today/tomorrow
-          coverage; it is not a complete 1xBet event feed.
-        </p>
+        <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by competition. Open a game for its prediction.</p>
       </div>
       <DatePicker selectedDate={selectedDate} setSelectedDate={setSelectedDate} availableDates={availableDates} />
       <ExpandedFixtures />

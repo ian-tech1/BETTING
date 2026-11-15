@@ -3,7 +3,6 @@ import { Flag, Trash2 } from "lucide-react";
 import { useNow } from "@/components/use-now";
 import { FormPills } from "@/components/bits";
 import { PredictionLab } from "@/components/prediction-lab";
-import { ModelMonitor } from "@/components/model-monitor";
 import { buildConsensus } from "@/lib/consensus";
 import { loadHistory } from "@/lib/consensus-history";
 import { refreshJackpot, type LiveGame } from "@/lib/jackpot-live";
@@ -335,10 +334,8 @@ export function Jackpot() {
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-4">
       <div>
-        <h1 className="font-display text-4xl">Jackpot</h1>
-        <p className="mt-2 text-pretty text-muted">
-          One 1 / X / 2 result is selected for every listed match. Red flags warn against a market outcome; amber marks a cautious fallback when models disagree or data is incomplete. Missing bookmaker prices are never invented.
-        </p>
+        <h1 className="font-display text-4xl">Betika Jackpot</h1>
+        <p className="mt-2 text-sm text-muted">Active jackpot games only · select 1 / X / 2 for each match.</p>
       </div>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted">{status}</p>
@@ -389,8 +386,6 @@ export function Jackpot() {
           </div>
         </section>
       ) : null}
-
-      <ModelMonitor />
 
       <div className="grid grid-cols-4 gap-2 rounded-card bg-signal p-4 text-ink">
         <ClockCell

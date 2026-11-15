@@ -40,6 +40,7 @@ export function Desk() {
   const bookId = useDesk((s) => s.bookId);
   const showKes = useDesk((s) => s.showKes);
   const setShowKes = useDesk((s) => s.setShowKes);
+  const gameView = view === "live" || view === "ready" || view === "upcoming" || view === "jackpot";
   const book = BOOKS.find((row) => row.id === bookId)?.name ?? "Betika";
   const { now } = useNow(1000);
 
@@ -69,7 +70,7 @@ export function Desk() {
             <div>
               <p className="font-display text-xl leading-none">IAN TECH</p>
               <p className="max-w-[16rem] text-[11px] leading-tight text-muted">
-                Football betting predictions website · {clock} · {book}
+                {gameView ? book : `Football betting predictions · ${clock} · ${book}`}
               </p>
             </div>
           </div>
@@ -121,7 +122,7 @@ export function Desk() {
             {copied ? "Copied" : "Copy link"}
           </button>
         </div>
-        <p className="border-t border-line px-4 py-2 text-center text-xs text-muted">
+        {!gameView ? <p className="border-t border-line px-4 py-2 text-center text-xs text-muted">
           Estimates, not certainties. Demo prices are the default; choose or compare sources per
           match. Missing public prices stay blank. A positive edge is not a correct bet. 18+. Need
           help?{" "}
@@ -137,13 +138,13 @@ export function Desk() {
           >
             WhatsApp
           </a>
-        </p>
+        </p> : null}
       </header>
 
       <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 pb-28 md:pb-10">
-        <AccuracyNotice />
-        <ProviderStatus />
-        <ModelMonitor />
+        {!gameView ? <AccuracyNotice /> : null}
+        {!gameView ? <ProviderStatus /> : null}
+        {!gameView ? <ModelMonitor /> : null}
         {view !== "slip" && view !== "method" && view !== "jackpot" ? <Controls /> : null}
         {view === "live" ? <LiveBoard /> : null}
         {view === "ready" ? <Ready /> : null}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { LEAGUE_CODES, type Side } from "@/data/weekend";
 import { getExpandedFixtures, type ExpandedFixtureFeed } from "@/lib/global-fixtures";
 import { useDesk } from "@/lib/desk-store";
@@ -137,15 +137,10 @@ export function ExpandedFixtures() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-signal">
-              Live today/tomorrow · expanded schedule
+              Live games · today and tomorrow
             </p>
             <h2 className="mt-1 font-display text-2xl">Upcoming fixtures from live sources</h2>
-            <p className="mt-2 text-sm text-muted">
-              Load all fixtures returned by the configured API-Football account for today and tomorrow,
-              plus a 30-day public schedule fallback. Matched fixtures show the local model analysis
-              and recent form, with bookmaker links for checking current odds. Unmatched fixtures are
-              clearly marked when reliable team data is not available.
-            </p>
+            <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by date and competition. Open a game for its prediction details.</p>
           </div>
           {feed ? (
             <span className="rounded-full border border-line bg-surface px-3 py-2 text-sm tabular-nums text-fg">
@@ -225,9 +220,9 @@ export function ExpandedFixtures() {
             available.
           </p>
         ) : null}
-        {feed?.unavailable.length ? (
+        {feed?.unavailable.length && rows.length === 0 ? (
           <p role="status" className="mt-3 text-xs text-muted">
-            Some competition schedules did not load: {feed.unavailable.join(" · ")}
+            Live provider feeds are unavailable. No games were returned for this filter.
           </p>
         ) : null}
       </div>
@@ -237,16 +232,21 @@ export function ExpandedFixtures() {
           {rows.length === 0 ? (
             <p className="rounded-card border border-line p-4 text-sm text-muted">
               {selectedCompetition
-                ? `No additional ${selectedCompetition.label} fixtures matched the current search in this 30-day window.`
-                : "No expanded-source schedule is mapped to the selected competition. The bundled match cards are still shown above."}
+                ? `No ${selectedCompetition.label} games match this filter.`
+                : "No games match this filter. Try All, Today, or Tomorrow."}
             </p>
           ) : (
             <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {rows.slice(0, visible).map((fixture) => (
-                  <article
-                    key={fixture.id}
-                    className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-raised p-4"
+              <div className="flex flex-col gap-4">
+                {rows.slice(0, visible).map((fixture, index, visibleRows) => (
+                  <Fragment key={fixture.id}>
+                    {index === 0 || visibleRows[index - 1].date !== fixture.date ? (
+                      <h3 className="font-display text-xl text-fg">
+                        {fixture.date === feed.today ? "Today" : fixture.date === feed.tomorrow ? "Tomorrow" : new Date(`${fixture.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })}
+                      </h3>
+                    ) : null}
+                    <article
+                    className="grid gap-3 rounded-card border border-line bg-raised p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="max-w-[70%] truncate rounded-full border border-line px-3 py-1 text-xs font-medium text-signal">
@@ -323,7 +323,8 @@ export function ExpandedFixtures() {
                         </div>
                       );
                     })()}
-                  </article>
+                    </article>
+                  </Fragment>
                 ))}
               </div>
               {rows.length > visible ? (
@@ -338,20 +339,6 @@ export function ExpandedFixtures() {
               ) : null}
             </>
           )}
-          <p className="mt-4 text-xs text-muted">
-            OpenFootball describes its football.json match schedules as public-domain data. Source
-            files update via the project’s repository; upstream changes are not guaranteed to track
-            bookmaker lineups or the latest postponements. Check kickoff and availability at the
-            original competition or a bookmaker.
-          </p>
-          <a
-            href={feed.source}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-2 inline-block text-xs text-signal underline"
-          >
-            OpenFootball source and license
-          </a>
         </div>
       ) : null}
     </section>

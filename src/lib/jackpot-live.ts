@@ -50,12 +50,12 @@ const BETIKA_MATCH_URL = "https://api.betika.com/v1/uo/matches";
 const XBET_PUBLIC_PAGE = "https://1xbet.com/en/line/football";
 const MAX_BETIKA_FIXTURE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-async function searchBetika(home = ""): Promise<BetikaRow[]> {
+async function searchBetika(home = "", page = 1, limit = 50): Promise<BetikaRow[]> {
   try {
     const url = new URL(BETIKA_MATCH_URL);
     url.search = new URLSearchParams({
-      page: "1",
-      limit: "50",
+      page: String(page),
+      limit: String(limit),
       sport_id: "14",
       keyword: home,
     }).toString();
@@ -99,10 +99,34 @@ function eligibleBetikaRow(row: BetikaRow, want: Want, now: number) {
   return { home, away, kickoff, odds };
 }
 
+function eligibleAnyBetikaRow(row: BetikaRow, now: number) {
+  const home = row.home_team?.trim() ?? "";
+  const away = row.away_team?.trim() ?? "";
+  const kickoff = row.start_time ? parseBetikaKickoff(row.start_time) : null;
+  if (!home || !away || row.is_esport || row.is_srl || /women|wfc|esport|srl/i.test(`${home} ${away}`)) return null;
+  if (kickoff === null || kickoff < now || kickoff - now > MAX_BETIKA_FIXTURE_AGE_MS) return null;
+  const odds = { home: Number(row.home_odd), draw: Number(row.neutral_odd), away: Number(row.away_odd) };
+  if (!Object.values(odds).every((odd) => Number.isFinite(odd) && odd > 1.01 && odd <= 100)) return null;
+  return { home, away, kickoff, odds };
+}
+
 async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
   let cursor = 0;
   const accepted = new Map<string, LiveGame>();
   const now = Date.now();
+  let targetCount = BETIKA.length;
+  try {
+    const eventResponse = await fetch("https://api.betika.com/v1/jackpot/events", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (eventResponse.ok) {
+      const events = (await eventResponse.json()) as { total_games?: string; status?: string }[];
+      const active = events.find((event) => event.status === "ACTIVE") ?? events[0];
+      const count = Number(active?.total_games);
+      if (Number.isInteger(count) && count > 0 && count <= 100) targetCount = count;
+    }
+  } catch { /* the curated fallback list remains available */ }
   const worker = async () => {
     while (cursor < BETIKA.length) {
       const want = BETIKA[cursor++];
@@ -134,13 +158,29 @@ async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));
+  if (accepted.size < targetCount) {
+    for (let page = 1; page <= 8 && accepted.size < targetCount; page += 1) {
+      const rows = await searchBetika("", page, 100);
+      if (!rows.length) break;
+      for (const row of rows) {
+        const match = eligibleAnyBetikaRow(row, now);
+        if (!match) continue;
+        const kickoff = new Date(match.kickoff).toISOString();
+        const id = stableFixtureId("betika", match.home, match.away, kickoff);
+        if (accepted.has(id)) continue;
+        accepted.set(id, { id, league: row.competition_name ?? "Competition unavailable", when: formatKickoff(match.kickoff), kickoff, home: match.home, away: match.away, odds: match.odds, found: true });
+        if (accepted.size >= targetCount) break;
+      }
+      if (rows.length < 100) break;
+    }
+  }
   const games = [...accepted.values()].sort(
     (left, right) => Date.parse(left.kickoff ?? "") - Date.parse(right.kickoff ?? ""),
   );
   return {
     games,
     status: games.length
-      ? `Betika public feed returned ${games.length} real upcoming football games with valid 1X2 odds. Past, women’s, esports, and ambiguous rows are hidden.`
+      ? `Betika active jackpot card returned ${games.length} of ${targetCount} real upcoming football games with valid 1X2 odds. General football fixtures are kept under Upcoming/Ready.`
       : "Betika returned no exact upcoming team-and-kickoff quotes for this tracked card; no saved or simulated prices are substituted.",
   };
 }
