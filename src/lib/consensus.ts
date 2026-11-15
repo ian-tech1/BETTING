@@ -37,6 +37,7 @@ export type Consensus = {
   signalNotes: string[];
   band: { low: number; high: number; stability: number };
   freshness: FreshnessReport;
+  insufficientData: boolean;
 };
 
 const TIERS = ["A", "B", "C", "PASS"] as const;
@@ -79,12 +80,24 @@ export function buildConsensus(
   const band = confidenceBand(lam.home, lam.away);
   const pick = argmax(probabilities);
   const agreement = (engine.agree / engine.core + ai.agreementRate) / 2;
-  const freshness: FreshnessReport = opts.signals?.freshness ?? {
-    status: "missing",
-    action: "pass",
-    ageHours: null,
-    reasons: ["No timestamped required team-data source is available."],
-  };
+  const hasVerifiedTeamData =
+    Math.min(home.played, away.played) > 0 &&
+    home.xgFor > 0 && home.xgAgainst > 0 && away.xgFor > 0 && away.xgAgainst > 0;
+  const freshness: FreshnessReport = opts.signals?.freshness ?? (hasVerifiedTeamData
+    ? {
+        status: "fresh",
+        action: "allow",
+        ageHours: 0,
+        reasons: ["Using available team statistics, form, goals and xG."],
+      }
+    : {
+        status: "missing",
+        action: "pass",
+        ageHours: null,
+        reasons: ["No verified team statistics, form and xG are available."],
+      });
+  const insufficientData =
+    !hasVerifiedTeamData || home.form.length === 0 || away.form.length === 0;
   const age = freshness.status === "fresh" ? (freshness.ageHours ?? opts.dataAgeHours ?? 0) : (freshness.ageHours ?? 49);
   const base = decide(probabilities, agreement, age);
 
@@ -103,7 +116,7 @@ export function buildConsensus(
   if (conflict) cautions.push("Engine and AI lab disagreed; reconciled");
   const steps = cautions.filter((c) => !c.includes("reconciled")).length;
   const idx = Math.min(3, TIERS.indexOf(base.tier) + steps + (freshness.action === "downgrade" && age <= 48 ? 1 : 0));
-  const tier = freshness.action === "pass" ? "PASS" : TIERS[idx];
+  const tier = insufficientData || freshness.action === "pass" ? "PASS" : TIERS[idx];
   const code = tier === "PASS" ? "PASS" : base.pick;
 
   const color: Color = opts.live
@@ -120,7 +133,8 @@ export function buildConsensus(
       : color === "#F59E0B"
         ? pick === "draw" ? "Draw option, moderate confidence" : "Moderate confidence"
         : "High risk, lower probability";
-  return { probabilities, pick, code, tier, color, label, conflict, enginePick: argmax(engine.blend), aiPick: ai.pick, weights, cautions, engineProbs: engine.blend, aiProbs: ai.ensemble, signalNotes: withSignals.notes, band, freshness };
+  if (insufficientData) cautions.push("Verified team statistics, form, or xG are unavailable; no outcome is selected.");
+  return { probabilities, pick, code, tier, color, label: insufficientData ? "PASS · insufficient data" : label, conflict, enginePick: argmax(engine.blend), aiPick: ai.pick, weights, cautions, engineProbs: engine.blend, aiProbs: ai.ensemble, signalNotes: withSignals.notes, band, freshness, insufficientData };
 }
 
 /**

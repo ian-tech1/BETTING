@@ -106,11 +106,14 @@ function modeledFixture(game: Game): PricedMatch | undefined {
 function suggestedPick(game: Game): Pick | null {
   const match = modeledFixture(game);
   // One reconciled consensus decides the pick, so the auto-pick always equals the Final tip shown.
-  if (match) return buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory() }).pick;
+  if (match) {
+    const consensus = buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory() });
+    return consensus.tier === "PASS" ? null : consensus.pick;
+  }
   if (game.odds) return topResult(fair(game.odds));
-  // No exact model or odds are available. A draw is only a placeholder pick and
-  // the card will label it as low-data/amber so it is never mistaken for confidence.
-  return "draw";
+  // No exact model or verified odds are available: leave the game unselected.
+  // A missing-data fixture must never become an artificial Draw pick.
+  return null;
 }
 
 function mergeGames(publicGames: Game[], manualRows: ManualJackpotGame[]) {
@@ -828,10 +831,10 @@ function JackpotGameCard({
       {final ? (
         <section className="mt-3 rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" aria-label="Jackpot unified final prediction">
           <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-          <p className="mt-1 text-lg font-semibold text-fg">{final.tier === "PASS" ? "PASS · verify data" : `${mark(final.pick)} · ${nameOf(game, final.pick)}`}</p>
-          <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.tier} · {report?.models.length ?? 0} model formulas · scoreline {priced?.score ?? "—"}</p>
+          <p className="mt-1 text-lg font-semibold text-fg">{final.tier === "PASS" ? "PASS · INSUFFICIENT DATA" : `${mark(final.pick)} · ${nameOf(game, final.pick)}`}</p>
+          <p className="mt-1 text-xs text-muted">{final.tier === "PASS" ? "No outcome selected · insufficient data" : `${Math.round(final.probabilities[final.pick] * 100)}% · ${final.tier}`} · {report?.models.length ?? 0} model formulas · scoreline {priced?.score ?? "—"}</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.pick === pick ? " · FINAL" : ""}</button>)}
+            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.tier !== "PASS" && final.pick === pick ? " · FINAL" : ""}</button>)}
           </div>
           <p className="mt-2 text-[11px] text-red-100/80">Select the highlighted FINAL result for the Jackpot card. PASS is a warning, not a guarantee.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">

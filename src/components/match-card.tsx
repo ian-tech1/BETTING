@@ -223,9 +223,9 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-signal">AI recommendation</p>
-            <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "PASS · verify data" : `${final.code} · ${selectionName(match, final.pick)}`}</p>
+            <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "PASS · INSUFFICIENT DATA" : `${final.code} · ${selectionName(match, final.pick)}`}</p>
           </div>
-          <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% probability · {final.tier}<br />Estimated score: {match.score}</p>
+          <p className="text-right text-xs text-muted">{final.tier === "PASS" ? "No outcome selected · insufficient data" : `${Math.round(final.probabilities[final.pick] * 100)}% probability · ${final.tier}`}<br />Estimated score: {match.home.played > 0 && match.away.played > 0 ? match.score : "Unavailable"}</p>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px] sm:grid-cols-4">
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Agreement</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
@@ -234,9 +234,9 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Model picks</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "2 aligned" : "Split"}</p></div>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-          {(["home", "draw", "away"] as const).map((pick) => (
-            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-signal bg-signal text-ink" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
-              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · AI PICK" : ""}
+              {(["home", "draw", "away"] as const).map((pick) => (
+            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-signal bg-signal text-ink" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.tier !== "PASS" && final.pick === pick}>
+              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.tier !== "PASS" && final.pick === pick ? " · AI PICK" : ""}
             </button>
           ))}
         </div>
