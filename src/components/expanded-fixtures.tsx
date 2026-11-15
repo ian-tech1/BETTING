@@ -139,12 +139,12 @@ export function ExpandedFixtures() {
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-signal">
               Live games · today and tomorrow
             </p>
-            <h2 className="mt-1 font-display text-2xl">Upcoming fixtures from live sources</h2>
+            <h2 className="mt-1 font-display text-2xl">Upcoming games by competition</h2>
             <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by date and competition. Open a game for its prediction details.</p>
           </div>
           {feed ? (
             <span className="rounded-full border border-line bg-surface px-3 py-2 text-sm tabular-nums text-fg">
-              {feed.fixtures.length} additional
+              {feed.fixtures.length} games
             </span>
           ) : null}
         </div>
@@ -156,18 +156,17 @@ export function ExpandedFixtures() {
             disabled={loading}
             className="mt-4 h-11 rounded-full bg-signal px-5 text-sm font-semibold text-ink disabled:opacity-60"
           >
-            {loading ? "Loading published fixtures…" : "Load additional fixtures"}
+            {loading ? "Loading games…" : "Refresh games"}
           </button>
         ) : (
           <div className="mt-4 flex flex-col gap-3">
             <p className="text-xs text-muted">
-              {feed.fixtures.length + 152} fixture entries available in this window: 152 bundled
-              cards plus {feed.fixtures.length} deduplicated schedule entries across{" "}
+              {feed.fixtures.length + 152} games available in this window: 152 bundled cards plus {feed.fixtures.length} live entries across{" "}
               {feed.competitions.filter((item) => item.count > 0).length} supported competitions,{" "}
               {feed.from}–{feed.through}. {feed.liveProvider ? "Live provider rows are merged here first, with source labels and kickoff times." : "Configured live providers returned no rows; the public schedule fallback is shown."}
             </p>
-            <div className="flex flex-wrap items-center gap-2" aria-label="Expanded fixture date selector">
-              <span className="text-xs font-medium text-fg">Browse schedule:</span>
+            <div className="flex flex-wrap items-center gap-2" aria-label="Game date selector">
+              <span className="text-xs font-medium text-fg">Browse games:</span>
               <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">All upcoming</button>
               <button type="button" onClick={() => { setSelectedDate(new Date().toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Today</button>
               <button type="button" onClick={() => { const date = new Date(); date.setUTCDate(date.getUTCDate() + 1); setSelectedDate(date.toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Tomorrow</button>
@@ -176,7 +175,7 @@ export function ExpandedFixtures() {
             </div>
             <div
               className="flex gap-2 overflow-x-auto pb-1"
-              aria-label="Expanded fixture competitions"
+              aria-label="Game competitions"
             >
               <button
                 type="button"
@@ -190,7 +189,7 @@ export function ExpandedFixtures() {
                   (active === "ALL" ? "bg-signal text-ink" : "border border-line text-fg")
                 }
               >
-                All expanded · {feed.fixtures.length}
+                All competitions · {feed.fixtures.length}
               </button>
               {feed.competitions
                 .filter((item) => item.count > 0)
@@ -216,7 +215,7 @@ export function ExpandedFixtures() {
         )}
         {error ? (
           <p role="status" className="mt-3 text-sm text-muted">
-            The public schedule source could not be reached. The 152 bundled fixtures remain
+            The public schedule source could not be reached. The 152 bundled games remain
             available.
           </p>
         ) : null}
@@ -244,6 +243,11 @@ export function ExpandedFixtures() {
                       <h3 className="font-display text-xl text-fg">
                         {fixture.date === feed.today ? "Today" : fixture.date === feed.tomorrow ? "Tomorrow" : new Date(`${fixture.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })}
                       </h3>
+                    ) : null}
+                    {index === 0 || visibleRows[index - 1].date !== fixture.date || visibleRows[index - 1].competition !== fixture.competition ? (
+                      <h4 className="-mb-1 mt-1 text-sm font-semibold uppercase tracking-wide text-signal">
+                        {fixture.competition} · {visibleRows.filter((row) => row.date === fixture.date && row.competition === fixture.competition).length} games
+                      </h4>
                     ) : null}
                     <article
                     className="grid gap-3 rounded-card border border-line bg-raised p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
@@ -288,7 +292,7 @@ export function ExpandedFixtures() {
                         rel="noreferrer"
                         className="inline-flex min-h-10 items-center rounded-full border border-line px-3 text-xs text-fg"
                       >
-                        Fixture source
+                        Game source
                       </a>
                       <a
                         href={XBET_URL}
@@ -306,13 +310,13 @@ export function ExpandedFixtures() {
                       const limited = !modeled;
                       return (
                         <div className={`rounded-card border p-3 ${limited ? "border-amber-400/60 bg-amber-950/20" : "border-line bg-surface"}`}>
-                          <p className="text-xs font-semibold uppercase tracking-wide text-signal">Fixture analysis · 25-model ensemble</p>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-signal">Game analysis · 25-model ensemble</p>
                           {limited ? <p className="mt-1 text-xs text-amber-100">Limited-data proxy: no exact bundled team record matched this schedule row.</p> : null}
                           <p className="mt-1 text-sm font-medium text-fg">Lean: {predictorPickLabel(report.pick, fixture.home, fixture.away)} · {Math.round(report.ensemble[report.pick] * 100)}%</p>
                           <p className="mt-1 text-xs text-muted">Home / draw / away: {Math.round(report.ensemble.home * 100)}% / {Math.round(report.ensemble.draw * 100)}% / {Math.round(report.ensemble.away * 100)}% · {report.agreement}/{report.models.length} formulas agree.</p>
                           <p className="mt-1 text-xs text-muted">Recent form: {modeled ? `${fixture.home} ${modeled.home.form.join(" · ")} · ${fixture.away} ${modeled.away.form.join(" · ")}` : "Unavailable from the bundled team record; verify current form before using this row."}</p>
                           <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs"><span className="rounded bg-raised p-2">1 · {odds.home}</span><span className="rounded bg-raised p-2">X · {odds.draw}</span><span className="rounded bg-raised p-2">2 · {odds.away}</span></div>
-                          <p className="mt-1 text-[11px] text-muted">Model-fair odds only · not bookmaker odds. {modeled ? "Check the exact fixture source below for live prices." : "Limited-data proxy; do not treat as a verified market quote."}</p>
+                          <p className="mt-1 text-[11px] text-muted">Model-fair odds only · not bookmaker odds. {modeled ? "Check the game source below for live prices." : "Limited-data proxy; do not treat as a verified market quote."}</p>
                           {modeled ? <ExpandedFixtureOdds matchId={modeled.id} /> : null}
                           <div className="mt-2 flex flex-wrap gap-3 text-xs">
                             <a href="https://www.betika.com/en-ke/" target="_blank" rel="noreferrer" className="text-signal underline">Open Betika</a>

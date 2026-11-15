@@ -192,6 +192,14 @@ export function Jackpot() {
     () => dateFilter === "ALL" ? allGames : allGames.filter((game) => game.kickoff && new Date(game.kickoff).toISOString().slice(0, 10) === dateFilter),
     [allGames, dateFilter],
   );
+  const leagueGroups = useMemo(() => {
+    const groups = new Map<string, Game[]>();
+    for (const game of games) {
+      const label = game.league.trim() || "Competition unavailable";
+      groups.set(label, [...(groups.get(label) ?? []), game]);
+    }
+    return [...groups.entries()];
+  }, [games]);
   const deadline = expiry ? Date.parse(expiry) : Number.NaN;
   const left = now === null || !Number.isFinite(deadline) ? null : Math.max(0, deadline - now);
   const complete =
@@ -380,7 +388,7 @@ export function Jackpot() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-signal">Betika jackpot</p>
               <p className="mt-1 text-lg font-semibold">{games.length ? "Jackpot card present" : "Jackpot card not detected"}</p>
-              <p className="mt-1 text-xs text-muted">{games.length ? `${games.length} verified game${games.length === 1 ? "" : "s"} loaded with 1 / X / 2 prices.` : "No exact public Betika card is available right now. Add the fixtures and odds from the Betika app below; they will remain marked manual."}</p>
+              <p className="mt-1 text-xs text-muted">{games.length ? `${games.length} verified game${games.length === 1 ? "" : "s"} loaded with 1 / X / 2 prices.` : "No exact public Betika card is available right now. Add the games and odds from the Betika app below; they remain marked manual."}</p>
             </div>
             <a href="https://www.betika.com/en-ke/" target="_blank" rel="noreferrer" className="rounded-full border border-line px-3 py-2 text-xs text-signal">Open Betika</a>
           </div>
@@ -412,7 +420,7 @@ export function Jackpot() {
             ? "SportPesa public jackpot card · no fallback prices"
             : book === "xbet"
               ? "1xBet public page check · no fallback prices"
-              : "Manual fixtures · user-entered odds only"}
+              : "Manual games · user-entered odds only"}
       </p>
 
       <details className="rounded-card border border-line bg-surface p-4">
@@ -567,30 +575,37 @@ export function Jackpot() {
 
       <div className="flex items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-signal">Jackpot teams</p>
-          <p className="mt-1 text-sm text-muted">Previous five results are shown as W / D / L circles under both teams.</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-signal">Jackpot by competition</p>
+          <p className="mt-1 text-sm text-muted">Games are arranged under their Betika league or division.</p>
         </div>
         <p className="text-xs text-muted">{games.length} games</p>
       </div>
-      <ol className="flex flex-col gap-3">
+      <div className="flex flex-col gap-5">
         {games.length === 0 ? (
-          <li className="rounded-card border border-line bg-surface p-4 text-sm text-muted">
+          <p className="rounded-card border border-line bg-surface p-4 text-sm text-muted">
             No current public quotes are available from this source. Add a game above and enter the
             exact 1 / X / 2 odds you read in the bookmaker app; unverified or estimated prices are
             never presented as official odds.
-          </li>
+          </p>
         ) : null}
-        {games.map((game, index) => (
-          <JackpotGameCard
-            key={game.id}
-            game={game}
-            index={index}
-            chosen={jackpotPicks[game.id] ?? null}
-            onPick={(pick) => setJackpotPick(game.id, jackpotPicks[game.id] === pick ? null : pick)}
-            onRemove={game.manual ? () => removeManualJackpotGame(game.id) : undefined}
-          />
+        {leagueGroups.map(([league, leagueGames]) => (
+          <section key={league} className="flex flex-col gap-3">
+            <h3 className="font-display text-2xl">{league} <span className="text-sm text-muted">· {leagueGames.length} games</span></h3>
+            <ol className="flex flex-col gap-3">
+              {leagueGames.map((game) => (
+                <JackpotGameCard
+                  key={game.id}
+                  game={game}
+                  index={games.findIndex((item) => item.id === game.id)}
+                  chosen={jackpotPicks[game.id] ?? null}
+                  onPick={(pick) => setJackpotPick(game.id, jackpotPicks[game.id] === pick ? null : pick)}
+                  onRemove={game.manual ? () => removeManualJackpotGame(game.id) : undefined}
+                />
+              ))}
+            </ol>
+          </section>
         ))}
-      </ol>
+      </div>
 
       <div className="flex items-center justify-between rounded-card border border-line bg-surface px-4 py-3">
         <p>{complete ? "Complete card · one selection per game" : "Card status"}</p>
@@ -626,7 +641,7 @@ export function Jackpot() {
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted">
           <li>
             Choose Betika, SportPesa, 1xBet, or Other/manual. Public odds appear only when an exact
-            fixture is available.
+            game is available.
           </li>
           <li>Check the home team shown first: 1 means home, X means draw, and 2 means away.</li>
           <li>
@@ -637,12 +652,12 @@ export function Jackpot() {
             bookmaker's app. The entry is labeled as manual and is not independently verified.
           </li>
           <li>
-            Open the prediction lab on a match with exact matching fixture data to see the same
+            Open the prediction lab on a game with exact matching team data to see the same
             local models, diagnostics, source check, and risk warnings shown under Ready/Upcoming.
           </li>
         </ol>
         <p className="mt-3 text-xs text-muted">
-          Your Jackpot picks and manual fixtures are saved with your signed-in account. Another
+          Your Jackpot picks and manual games are saved with your signed-in account. Another
           account using the same website link has its own saved selections. No prediction is
           certain; verify the match and price before placing anything.
         </p>
@@ -800,7 +815,7 @@ function JackpotGameCard({
           {report.models.length} formulas agree · sample {report.sampleGames} games.
         </p>
       ) : (
-        <p className="mt-2 text-sm text-muted">No verified team-stat match is available for this fixture. The prediction lab will remain limited until current team data is matched.</p>
+        <p className="mt-2 text-sm text-muted">No verified team-stat match is available for this game. The prediction lab will remain limited until current team data is matched.</p>
       )}
       {displayReport ? (
         <div className="mt-3 rounded-card border border-line bg-raised p-3">
@@ -933,7 +948,7 @@ function analyse(game: Game, probs: Record<Pick, number>, priced: PricedMatch | 
   const close = probs[top] - probs[next] < 0.06;
   const short = (game.odds?.[top] ?? 9) < 1.7;
   const desk = priced
-    ? ` The local fixture model leans ${priced.likely.market === "home" ? game.home : priced.likely.market === "away" ? game.away : "the draw"}.`
+    ? ` The local game model leans ${priced.likely.market === "home" ? game.home : priced.likely.market === "away" ? game.away : "the draw"}.`
     : "";
   return `No-vig market lean: ${nameOf(game, top)} (${pct(probs[top])}). ${close ? "The market is close; only one result can be selected." : "One result leads."}${short ? " That price is short." : ""}${desk}`;
 }
@@ -1012,7 +1027,7 @@ function checks(games: Game[]) {
     { name: "Data coverage", note: `${leans.length} games have a complete 1X2 price.` },
     {
       name: "Model access",
-      note: "The full local model and analytics panel appears only where team order and kickoff match a fixture in Ready/Upcoming.",
+      note: "The full local model and analytics panel appears only where team order and kickoff match a game in Ready/Upcoming.",
     },
     { name: "Limit", note: "No check or formula makes a jackpot certain." },
   ];

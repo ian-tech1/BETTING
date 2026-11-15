@@ -101,7 +101,7 @@ function DatePicker({ selectedDate, setSelectedDate, availableDates }: { selecte
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const options = [["ALL", "All upcoming"], [today, "Today"], [tomorrow, "Tomorrow"]];
   return (
-    <section className="rounded-card border border-line bg-surface p-4" aria-label="Choose fixture date">
+    <section className="rounded-card border border-line bg-surface p-4" aria-label="Choose game date">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-2 text-sm font-medium">Browse games by date</p>
         {options.map(([value, label]) => (
@@ -111,7 +111,7 @@ function DatePicker({ selectedDate, setSelectedDate, availableDates }: { selecte
           <input type="date" value={selectedDate === "ALL" ? "" : selectedDate} min={today} onChange={(event) => setSelectedDate(event.target.value || "ALL")} className="bg-transparent text-fg outline-none" />
         </label>
       </div>
-      <p className="mt-2 text-xs text-muted">{availableDates.length ? `${availableDates.length} future dates are available in the bundled catalogue.` : "No future bundled cards remain; use the live expanded schedule below to load current fixtures."}</p>
+      <p className="mt-2 text-xs text-muted">{availableDates.length ? `${availableDates.length} future dates are available in the bundled catalogue.` : "No future bundled cards remain; use the live game list below."}</p>
     </section>
   );
 }

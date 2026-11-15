@@ -27,7 +27,7 @@
 
 ## Jackpot and interface
 - Keep the curated Betika jackpot event separate from the general Betika football schedule; ordinary bookmaker matches belong under Upcoming/Ready, not Jackpot.
-- Keep the active Betika jackpot visible using the official active-event game count, while placing remaining ordinary matches into Upcoming/Ready.
+- Keep Jackpot restricted to exact tracked-card matches and never fill missing jackpot games with arbitrary rows from the ordinary Betika schedule; place ordinary matches into their competition under Upcoming/Ready.
 - In Live, Ready, Upcoming, and Jackpot, hide long diagnostic/tool copy above the games; show date-grouped current games and their attached prediction details first.
 - Improve the jackpot flow with clear source/timestamp chips, exact event matching, one-pick-per-event behavior, confidence/uncertainty presentation, and responsible-gambling copy.
 - Improve mobile and desktop hierarchy, provider status, match detail, evidence drill-down, performance, and model-monitor displays without copying proprietary bookmaker code or branding.
