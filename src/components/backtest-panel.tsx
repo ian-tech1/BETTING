@@ -68,6 +68,19 @@ export function BacktestPanel() {
             Skill vs base rates (0 = no better than guessing by frequency): engine {num(r.skill.engine)}, lab {num(r.skill.ai)}, blend {num(r.skill.blend)}.
           </p>
           <div>
+            <h3 className="font-medium">Accuracy by verified result</h3>
+            <p className="mt-1 text-xs text-muted">Recall within each actual result class; n/a means no completed examples of that class.</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {(["home", "draw", "away"] as const).map((outcome) => (
+                <div key={outcome} className="rounded-card border border-line bg-raised p-2 text-xs">
+                  <p className="font-medium">{outcome === "home" ? "Home wins (1)" : outcome === "draw" ? "Draws (X)" : "Away wins (2)"}</p>
+                  <p className="mt-1 text-muted">Engine {pc(r.outcomes.engine[outcome].accuracy)} · AI {pc(r.outcomes.ai[outcome].accuracy)}</p>
+                  <p className="mt-1 text-muted">Published {pc(r.outcomes.primary[outcome].accuracy)} · n={r.outcomes.primary[outcome].n}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
             <h3 className="font-medium">Does agreement mean accuracy?</h3>
             <p className="mt-1 text-xs text-muted">
               Models agreed on {r.agreement.agree.n} matches ({pc(r.agreement.agree.hitRate)} correct) and disagreed on {r.agreement.disagree.n} ({pc(r.agreement.disagree.hitRate)} correct).

@@ -58,7 +58,10 @@ export function buildConsensus(
   const market = opts.odds ? removeVig(opts.odds) : null;
   const withSignals = applySignals(mixed, opts.signals);
   const past = history.slice(-100).map((r) => ({ p: r.final ?? r.engine, result: r.result }));
-  const temperature = fitTemperature(past);
+  // Do not flatten a three-way forecast before there is enough prospective history
+  // to fit calibration. Temperature > 1 moves mass toward the middle outcome,
+  // which can systematically inflate draws on a cold-start model.
+  const temperature = past.length >= 30 ? fitTemperature(past) : 1;
   let probabilities = calibrate(
     reliabilityAdjust(
       blendWithMarket(withSignals.p, market, 0.5),

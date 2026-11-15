@@ -49,6 +49,9 @@ export type Scorecard = {
   rps: number;
 };
 
+export type OutcomeAccuracy = { n: number; hits: number; accuracy: number };
+export type OutcomeBreakdown = { home: OutcomeAccuracy; draw: OutcomeAccuracy; away: OutcomeAccuracy };
+
 export function score(rows: { p: Triple; result: K }[]): Scorecard {
   const n = rows.length;
   const hits = rows.filter((r) => top(r.p) === r.result).length;
@@ -98,6 +101,8 @@ export type BacktestReport = {
   blend: Scorecard;
   /** The probabilities the app actually published (final tip when recorded, otherwise the blend). */
   primary: Scorecard;
+  /** Recall by the verified result class, separated for the engine, AI lab and published forecast. */
+  outcomes: { engine: OutcomeBreakdown; ai: OutcomeBreakdown; primary: OutcomeBreakdown };
   tiers: { tier: "A" | "B" | "C" | "PASS"; card: Scorecard }[];
   /** Naive references the model has to beat to be worth anything. */
   baselines: { alwaysHome: Scorecard; frequency: Scorecard; uniform: Scorecard };
@@ -111,6 +116,14 @@ export type BacktestReport = {
   verdict: Verdict;
   verdictText: string;
 };
+
+function outcomeBreakdown(rows: { p: Triple; result: K }[]): OutcomeBreakdown {
+  return Object.fromEntries(KEYS.map((outcome) => {
+    const classRows = rows.filter((row) => row.result === outcome);
+    const hits = classRows.filter((row) => top(row.p) === outcome).length;
+    return [outcome, { n: classRows.length, hits, accuracy: classRows.length ? hits / classRows.length : NaN }];
+  })) as OutcomeBreakdown;
+}
 
 /** Below this many completed matches, no accuracy claim is made. Hit rates on small samples are mostly luck. */
 export const MIN_SAMPLE = 50;
@@ -175,6 +188,11 @@ export function runBacktest(records: BacktestRecord[]): BacktestReport {
     ai,
     blend: bl,
     primary,
+    outcomes: {
+      engine: outcomeBreakdown(rows.engine),
+      ai: outcomeBreakdown(rows.ai),
+      primary: outcomeBreakdown(rows.primary),
+    },
     tiers: (["A", "B", "C", "PASS"] as const)
       .map((tier) => ({ tier, card: score(records.filter((r) => r.tier === tier).map((r) => ({ p: r.final ?? blend(r.engine, r.ai), result: r.result }))) }))
       .filter((t) => t.card.n > 0),

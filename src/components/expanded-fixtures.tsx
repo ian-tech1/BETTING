@@ -166,16 +166,16 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
             </p>
           ) : (
             <>
-              <div className="flex flex-col gap-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {rows.slice(0, visible).map((fixture, index, visibleRows) => (
                   <Fragment key={fixture.id}>
                     {index === 0 || visibleRows[index - 1].date !== fixture.date ? (
-                      <h3 className="font-display text-xl text-fg">
+                      <h3 className="font-display text-xl text-fg sm:col-span-2">
                         {fixture.date === feed.today ? "Today" : fixture.date === feed.tomorrow ? "Tomorrow" : new Date(`${fixture.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })}
                       </h3>
                     ) : null}
                     {index === 0 || visibleRows[index - 1].date !== fixture.date || visibleRows[index - 1].competition !== fixture.competition ? (
-                      <h4 className="-mb-1 mt-1 text-sm font-semibold uppercase tracking-wide text-signal">
+                      <h4 className="-mb-1 mt-1 text-sm font-semibold uppercase tracking-wide text-signal sm:col-span-2">
                         {fixture.competition} · {visibleRows.filter((row) => row.date === fixture.date && row.competition === fixture.competition).length} games
                       </h4>
                     ) : null}

@@ -27,7 +27,7 @@ import { loadHistory } from "@/lib/consensus-history";
 type OddsSource = "demo" | "betika" | "sportpesa" | "manual";
 
 export function MatchCard({ match }: { match: PricedMatch }) {
-  const [oddsSource, setOddsSource] = useState<OddsSource>("demo");
+  const [oddsSource, setOddsSource] = useState<OddsSource>("betika");
   const [publicOdds, setPublicOdds] = useState<BoardOddsComparison | null>(null);
   const [oddsLoading, setOddsLoading] = useState(false);
   const [oddsError, setOddsError] = useState(false);
@@ -159,7 +159,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   ] as const;
 
   return (
-    <article className="flex flex-col gap-3 rounded-card border border-line bg-[#142019] p-4 shadow-[0_12px_30px_rgba(0,0,0,0.18)]">
+    <article className="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-[#142019] p-3 shadow-[0_12px_30px_rgba(0,0,0,0.18)] sm:p-4">
       <div className="flex items-start justify-between gap-3 text-sm text-muted">
         <p>
           {match.code} · {match.dateLabel} · {match.time} UK
@@ -180,14 +180,13 @@ export function MatchCard({ match }: { match: PricedMatch }) {
 
       <div>
         <p className="font-medium">{match.home.name}</p>
-        <FormPills form={match.home.form} />
+        {match.home.form.length ? <FormPills form={match.home.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
         <p className="mt-2 font-medium">{match.away.name}</p>
-        <FormPills form={match.away.form} />
+        {match.away.form.length ? <FormPills form={match.away.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
         <p className="mt-2 text-sm text-muted">
-          Last five count more than the season. {match.home.short} {points(match.home.form)} pts,{" "}
-          {match.away.short} {points(match.away.form)} pts. Chance gap{" "}
-          {(match.lambdaHome - match.lambdaAway).toFixed(2)}. {namedOut(match.home)}{" "}
-          {namedOut(match.away)}
+          {match.home.form.length && match.away.form.length
+            ? `Last five count more than the season. ${match.home.short} ${points(match.home.form)} pts, ${match.away.short} ${points(match.away.form)} pts.`
+            : "Recent form and team-history data are unavailable for this provider fixture."} {namedOut(match.home)} {namedOut(match.away)}
         </p>
         <div className="mt-2 rounded-card border border-line bg-bg p-2 text-xs">
           <p className="font-medium">Player availability</p>
@@ -199,15 +198,15 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       <div className="grid grid-cols-3 gap-2 rounded-card bg-raised p-3">
         <div>
           <p className="text-xs text-muted">Home xG</p>
-          <p className="font-display text-2xl tabular-nums">{match.lambdaHome.toFixed(2)}</p>
+          <p className="font-display text-2xl tabular-nums">{match.home.played > 0 ? match.lambdaHome.toFixed(2) : "—"}</p>
         </div>
         <div>
           <p className="text-xs text-muted">Away xG</p>
-          <p className="font-display text-2xl tabular-nums">{match.lambdaAway.toFixed(2)}</p>
+          <p className="font-display text-2xl tabular-nums">{match.away.played > 0 ? match.lambdaAway.toFixed(2) : "—"}</p>
         </div>
         <div className="text-right">
           <p className="text-xs text-muted">Score</p>
-          <p className="font-display text-2xl tabular-nums">{match.score}</p>
+          <p className="font-display text-2xl tabular-nums">{match.home.played > 0 && match.away.played > 0 ? match.score : "—"}</p>
         </div>
       </div>
 
@@ -232,7 +231,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Agreement</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Confidence</p><p className="mt-1 font-semibold">{Math.round(final.band.stability * 100)}%</p></div>
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Risk</p><p className="mt-1 font-semibold">{Number.isFinite(shown) ? riskBand(shown) : "Unavailable"}</p></div>
-          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Models</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
+          <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Model picks</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "2 aligned" : "Split"}</p></div>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           {(["home", "draw", "away"] as const).map((pick) => (
