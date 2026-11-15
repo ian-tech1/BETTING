@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LEAGUE_CODES, type Side } from "@/data/weekend";
 import { getExpandedFixtures, type ExpandedFixtureFeed } from "@/lib/global-fixtures";
 import { useDesk } from "@/lib/desk-store";
@@ -7,7 +7,7 @@ import { buildAdvancedReport, predictorPickLabel } from "@/lib/advanced-predicto
 import { lookupBoardOdds, type BoardOddsComparison } from "@/lib/bookmaker-odds";
 
 const XBET_URL = "https://1xbet.com/en/line/football";
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 2000;
 
 function normalizedTeam(value: string) {
   return value.toLowerCase().replace(/\b(fc|afc|cf|sc|the)\b/g, "").replace(/[^a-z0-9]/g, "");
@@ -113,7 +113,7 @@ export function ExpandedFixtures() {
       );
     });
 
-  async function loadFixtures() {
+  const loadFixtures = useCallback(async () => {
     if (loading || feed) return;
     setLoading(true);
     setError(false);
@@ -124,7 +124,12 @@ export function ExpandedFixtures() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [feed, loading]);
+
+  useEffect(() => {
+    if (feed || loading) return;
+    void loadFixtures();
+  }, [feed, loading, loadFixtures]);
 
   return (
     <section className="overflow-hidden rounded-card border border-line bg-surface">
@@ -136,10 +141,9 @@ export function ExpandedFixtures() {
             </p>
             <h2 className="mt-1 font-display text-2xl">Additional league fixtures</h2>
             <p className="mt-2 text-sm text-muted">
-              Load fixtures from public-domain schedules for the next 30 days. The added list covers
-              England’s top two divisions plus the top divisions in Germany, Spain, France, Italy,
-              the Netherlands, and Portugal. Matched fixtures now show the local model analysis and
-              recent form, with bookmaker links for checking current odds. Unmatched fixtures are
+              Load all fixtures returned by the configured API-Football account for today and tomorrow,
+              plus a 30-day public schedule fallback. Matched fixtures show the local model analysis
+              and recent form, with bookmaker links for checking current odds. Unmatched fixtures are
               clearly marked when reliable team data is not available.
             </p>
           </div>
@@ -165,13 +169,13 @@ export function ExpandedFixtures() {
               {feed.fixtures.length + 152} fixture entries available in this window: 152 bundled
               cards plus {feed.fixtures.length} deduplicated schedule entries across{" "}
               {feed.competitions.filter((item) => item.count > 0).length} supported competitions,{" "}
-              {feed.from}–{feed.through}. Extra cards load 24 at a time. Dates only; kickoff times
-              are not supplied.
+              {feed.from}–{feed.through}. {feed.liveProvider ? `API-Football returned ${feed.today} and ${feed.tomorrow} coverage with kickoff times.` : "Add/restart with an API-Football key to load all available today/tomorrow fixtures."}
             </p>
             <div className="flex flex-wrap items-center gap-2" aria-label="Expanded fixture date selector">
               <span className="text-xs font-medium text-fg">Browse schedule:</span>
               <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">All upcoming</button>
               <button type="button" onClick={() => { setSelectedDate(new Date().toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Today</button>
+              <button type="button" onClick={() => { const date = new Date(); date.setUTCDate(date.getUTCDate() + 1); setSelectedDate(date.toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Tomorrow</button>
               <label className="flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs text-muted">Date <input type="date" value={selectedDate === "ALL" ? "" : selectedDate} min={feed.from} max={feed.through} onChange={(event) => { setSelectedDate(event.target.value || "ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="bg-transparent text-fg outline-none" /></label>
               <label className="flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs text-muted">Month <input type="month" value={selectedMonth === "ALL" ? "" : selectedMonth} onChange={(event) => { setSelectedMonth(event.target.value || "ALL"); setSelectedDate("ALL"); setVisible(PAGE_SIZE); }} className="bg-transparent text-fg outline-none" /></label>
             </div>
@@ -272,7 +276,8 @@ export function ExpandedFixtures() {
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs text-muted">
                       {fixture.round ? <span>{fixture.round}</span> : null}
-                      <span>Kickoff time unavailable · today’s game may have started</span>
+                      <span>{fixture.kickoffAt ? `Kickoff ${new Date(fixture.kickoffAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Kickoff time unavailable"}</span>
+                      {fixture.sourceKind === "api-football" ? <span className="text-emerald-300">Live API fixture</span> : null}
                     </div>
                     <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-3">
                       <a

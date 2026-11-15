@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { KICKOFF_ISO } from "@/data/kickoffs";
 import { MATCHES } from "@/lib/price";
+import { env } from "@/lib/env.server";
 
 const COMPETITIONS = [
   { file: "en.1", code: "EPL", label: "English Premier League" },
@@ -33,6 +34,9 @@ export type ExpandedFixture = {
   away: string;
   round: string | null;
   sourceUrl: string;
+  sourceKind?: "api-football" | "openfootball";
+  kickoffAt?: string | null;
+  status?: string | null;
 };
 
 export type ExpandedFixtureFeed = {
@@ -44,6 +48,9 @@ export type ExpandedFixtureFeed = {
   competitions: { code: string; label: string; count: number }[];
   fixtures: ExpandedFixture[];
   unavailable: string[];
+  today: string;
+  tomorrow: string;
+  liveProvider: boolean;
 };
 
 let cache: { at: number; feed: ExpandedFixtureFeed } | undefined;
@@ -71,6 +78,46 @@ function seasonFor(date: Date) {
   const year = date.getUTCFullYear();
   const start = date.getUTCMonth() >= 6 ? year : year - 1;
   return `${start}-${String(start + 1).slice(-2)}`;
+}
+
+async function loadApiFootballFixtures(from: string, through: string) {
+  const key = env("API_FOOTBALL_KEY");
+  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: [] as string[] };
+  try {
+    const query = new URLSearchParams({ from, to: through, timezone: "UTC" });
+    const response = await fetch(`https://v3.football.api-sports.io/fixtures?${query}`, {
+      headers: { "x-apisports-key": key, Accept: "application/json" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return { fixtures: [], unavailable: [`API-Football: source returned HTTP ${response.status}`] };
+    const body = (await response.json()) as { response?: Array<{ fixture?: { id?: number; date?: string; status?: { short?: string } }; league?: { id?: number; name?: string; country?: string }; teams?: { home?: { name?: string }; away?: { name?: string } } }> };
+    const fixtures: ExpandedFixture[] = [];
+    for (const row of body.response ?? []) {
+      const fixture = row.fixture;
+      const home = row.teams?.home?.name?.trim();
+      const away = row.teams?.away?.name?.trim();
+      const kickoffAt = fixture?.date;
+      const status = fixture?.status?.short ?? null;
+      if (!fixture?.id || !kickoffAt || !home || !away || !/^\d{4}-\d{2}-\d{2}/.test(kickoffAt)) continue;
+      if (["FT", "AET", "PEN", "PST", "CANC", "ABD"].includes(status ?? "")) continue;
+      fixtures.push({
+        id: `af-${fixture.id}`,
+        code: `AF-${row.league?.id ?? "OTHER"}`,
+        competition: `${row.league?.name ?? "Football"}${row.league?.country ? ` · ${row.league.country}` : ""}`,
+        date: kickoffAt.slice(0, 10),
+        home,
+        away,
+        round: null,
+        sourceUrl: `https://www.api-football.com/fixtures/${fixture.id}`,
+        sourceKind: "api-football",
+        kickoffAt,
+        status,
+      });
+    }
+    return { fixtures, unavailable: [] as string[] };
+  } catch {
+    return { fixtures: [], unavailable: ["API-Football: source could not be reached"] };
+  }
 }
 
 function existingKeys(year: number) {
@@ -121,7 +168,9 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   const now = new Date();
   const season = seasonFor(now);
   const from = now.toISOString().slice(0, 10);
+  const tomorrow = dayAfter(from, 1);
   const through = dayAfter(from, 30);
+  const api = await loadApiFootballFixtures(from, tomorrow);
   const existing = existingKeys(now.getUTCFullYear());
   const sourceByFile = new Map<string, ExpandedFixture[]>();
   const unavailable: string[] = [];
@@ -173,6 +222,9 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
             away: row.team2.trim(),
             round: row.round?.trim() || null,
             sourceUrl,
+            sourceKind: "openfootball",
+            kickoffAt: null,
+            status: null,
           });
         }
         sourceByFile.set(competition.file, fixtures);
@@ -183,12 +235,23 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   };
   await Promise.all(Array.from({ length: 4 }, () => worker()));
 
-  const fixtures = [...sourceByFile.values()].flat().sort((a, b) => {
+  const allFixtures = [...api.fixtures, ...sourceByFile.values()].flat();
+  const seen = new Set<string>();
+  const fixtures = allFixtures.filter((fixture) => {
+    const key = `${fixture.date}:${norm(fixture.home)}:${norm(fixture.away)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => {
     const dateOrder = a.date.localeCompare(b.date);
     return dateOrder || a.competition.localeCompare(b.competition) || a.home.localeCompare(b.home);
   });
   const counts = new Map<string, number>();
   for (const fixture of fixtures) counts.set(fixture.code, (counts.get(fixture.code) ?? 0) + 1);
+  const competitions = [
+    ...COMPETITIONS.map((competition) => ({ code: competition.code, label: competition.label })),
+    ...api.fixtures.map((fixture) => ({ code: fixture.code, label: fixture.competition })),
+  ].filter((competition, index, list) => list.findIndex((item) => item.code === competition.code) === index);
 
   return {
     season,
@@ -196,13 +259,16 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     through,
     checkedAt: new Date().toISOString(),
     source: "https://github.com/openfootball/football.json",
-    competitions: COMPETITIONS.map((competition) => ({
+    competitions: competitions.map((competition) => ({
       code: competition.code,
       label: competition.label,
       count: counts.get(competition.code) ?? 0,
     })),
     fixtures,
-    unavailable,
+    unavailable: [...unavailable, ...api.unavailable],
+    today: from,
+    tomorrow,
+    liveProvider: api.fixtures.length > 0,
   };
 }
 

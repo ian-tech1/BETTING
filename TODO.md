@@ -13,6 +13,8 @@
 
 ## Provider and odds architecture
 - Normalize fixtures, results, lineups, statistics, weather, and authorized odds feeds through server-side adapters with source, timestamp, freshness, coverage, and error metadata.
+- Recognize documented provider-key aliases, restart-safe server configuration, and report configured provider status from the live server process rather than stale browser assumptions.
+- Load all available API-Football fixtures for today and tomorrow, retain the 30-day public schedule fallback, show kickoff/source metadata, and provide explicit Today/Tomorrow filters.
 - Match bookmaker events only on exact validated home/away/kickoff identity; never silently substitute another bookmaker, stale price, demo estimate, or schedule-only row.
 - Support Betika, SportPesa, 1xBet, and other bookmaker connectors only when an official/licensed/authorized feed and credentials are configured; otherwise show unavailable or manual-entry status.
 - Add protected sync/snapshot/settlement job boundaries that can run in one process or be split into workers later.

@@ -1,6 +1,23 @@
+const KEY_ALIASES: Record<string, string[]> = {
+  API_FOOTBALL_KEY: ["API_FOOTBALL_KEY", "FOOTBALL_API_KEY", "API_FOOTBALL_TOKEN", "API_SPORTS_KEY"],
+  ODDS_API_KEY: ["ODDS_API_KEY", "THE_ODDS_API_KEY", "ODDS_API_TOKEN"],
+  FOOTBALL_DATA_KEY: ["FOOTBALL_DATA_KEY", "FOOTBALL_DATA_API_KEY"],
+  GEMINI_API_KEY: ["GEMINI_API_KEY", "GOOGLE_GEMINI_API_KEY"],
+  BETIKA_ODDS_API_KEY: ["BETIKA_ODDS_API_KEY", "BETIKA_API_KEY"],
+  SPORTPESA_ODDS_API_KEY: ["SPORTPESA_ODDS_API_KEY", "SPORTPESA_API_KEY"],
+  ONE_X_BET_ODDS_API_KEY: ["ONE_X_BET_ODDS_API_KEY", "ONE_XBET_API_KEY", "XBET_API_KEY"],
+  BETIKA_ODDS_API_URL: ["BETIKA_ODDS_API_URL", "BETIKA_API_URL"],
+  SPORTPESA_ODDS_API_URL: ["SPORTPESA_ODDS_API_URL", "SPORTPESA_API_URL"],
+  ONE_X_BET_ODDS_API_URL: ["ONE_X_BET_ODDS_API_URL", "ONE_XBET_API_URL", "XBET_API_URL"],
+};
+
 export function env(key: string): string | undefined {
-  const v = process.env[key]?.trim();
-  return v || undefined;
+  const candidates = KEY_ALIASES[key] ?? [key];
+  for (const candidate of candidates) {
+    const value = process.env[candidate]?.trim();
+    if (value) return value;
+  }
+  return undefined;
 }
 
 /**
