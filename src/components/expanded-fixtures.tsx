@@ -137,9 +137,9 @@ export function ExpandedFixtures() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-signal">
-              Expanded schedule · eight supported competitions
+              Live today/tomorrow · expanded schedule
             </p>
-            <h2 className="mt-1 font-display text-2xl">Additional league fixtures</h2>
+            <h2 className="mt-1 font-display text-2xl">Upcoming fixtures from live sources</h2>
             <p className="mt-2 text-sm text-muted">
               Load all fixtures returned by the configured API-Football account for today and tomorrow,
               plus a 30-day public schedule fallback. Matched fixtures show the local model analysis
@@ -169,7 +169,7 @@ export function ExpandedFixtures() {
               {feed.fixtures.length + 152} fixture entries available in this window: 152 bundled
               cards plus {feed.fixtures.length} deduplicated schedule entries across{" "}
               {feed.competitions.filter((item) => item.count > 0).length} supported competitions,{" "}
-              {feed.from}–{feed.through}. {feed.liveProvider ? `API-Football returned ${feed.today} and ${feed.tomorrow} coverage with kickoff times.` : "Add/restart with an API-Football key to load all available today/tomorrow fixtures."}
+              {feed.from}–{feed.through}. {feed.liveProvider ? "Live provider rows are merged here first, with source labels and kickoff times." : "Configured live providers returned no rows; the public schedule fallback is shown."}
             </p>
             <div className="flex flex-wrap items-center gap-2" aria-label="Expanded fixture date selector">
               <span className="text-xs font-medium text-fg">Browse schedule:</span>
@@ -277,7 +277,9 @@ export function ExpandedFixtures() {
                     <div className="flex flex-wrap gap-2 text-xs text-muted">
                       {fixture.round ? <span>{fixture.round}</span> : null}
                       <span>{fixture.kickoffAt ? `Kickoff ${new Date(fixture.kickoffAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Kickoff time unavailable"}</span>
-                      {fixture.sourceKind === "api-football" ? <span className="text-emerald-300">Live API fixture</span> : null}
+                      {fixture.sourceKind === "api-football" ? <span className="text-emerald-300">API-Football</span> : null}
+                      {fixture.sourceKind === "odds-api" ? <span className="text-emerald-300">Odds API</span> : null}
+                      {fixture.sourceKind === "betika-public" ? <span className="text-emerald-300">Betika public schedule</span> : null}
                     </div>
                     <div className="mt-auto flex flex-wrap gap-2 border-t border-line pt-3">
                       <a

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { KICKOFF_ISO } from "@/data/kickoffs";
 import { MATCHES } from "@/lib/price";
 import { env } from "@/lib/env.server";
+import { parseBetikaKickoff } from "@/lib/jackpot-utils";
 
 const COMPETITIONS = [
   { file: "en.1", code: "EPL", label: "English Premier League" },
@@ -34,7 +35,7 @@ export type ExpandedFixture = {
   away: string;
   round: string | null;
   sourceUrl: string;
-  sourceKind?: "api-football" | "openfootball";
+  sourceKind?: "api-football" | "odds-api" | "betika-public" | "openfootball";
   kickoffAt?: string | null;
   status?: string | null;
 };
@@ -90,7 +91,8 @@ async function loadApiFootballFixtures(from: string, through: string) {
       signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) return { fixtures: [], unavailable: [`API-Football: source returned HTTP ${response.status}`] };
-    const body = (await response.json()) as { response?: Array<{ fixture?: { id?: number; date?: string; status?: { short?: string } }; league?: { id?: number; name?: string; country?: string }; teams?: { home?: { name?: string }; away?: { name?: string } } }> };
+    const body = (await response.json()) as { errors?: Record<string, unknown>; response?: Array<{ fixture?: { id?: number; date?: string; status?: { short?: string } }; league?: { id?: number; name?: string; country?: string }; teams?: { home?: { name?: string }; away?: { name?: string } } }> };
+    if (body.errors && Object.keys(body.errors).length) return { fixtures: [], unavailable: [`API-Football: ${Object.values(body.errors).join("; ")}`] };
     const fixtures: ExpandedFixture[] = [];
     for (const row of body.response ?? []) {
       const fixture = row.fixture;
@@ -99,6 +101,7 @@ async function loadApiFootballFixtures(from: string, through: string) {
       const kickoffAt = fixture?.date;
       const status = fixture?.status?.short ?? null;
       if (!fixture?.id || !kickoffAt || !home || !away || !/^\d{4}-\d{2}-\d{2}/.test(kickoffAt)) continue;
+      if (Date.parse(kickoffAt) <= Date.now()) continue;
       if (["FT", "AET", "PEN", "PST", "CANC", "ABD"].includes(status ?? "")) continue;
       fixtures.push({
         id: `af-${fixture.id}`,
@@ -118,6 +121,97 @@ async function loadApiFootballFixtures(from: string, through: string) {
   } catch {
     return { fixtures: [], unavailable: ["API-Football: source could not be reached"] };
   }
+}
+
+type BetikaScheduleRow = {
+  home_team?: string;
+  away_team?: string;
+  start_time?: string;
+  competition_name?: string;
+  is_esport?: boolean;
+  is_srl?: boolean;
+};
+
+async function loadBetikaPublicFixtures(from: string, through: string) {
+  const fixtures: ExpandedFixture[] = [];
+  const seen = new Set<string>();
+  try {
+    for (let page = 1; page <= 8; page += 1) {
+      const query = new URLSearchParams({ page: String(page), limit: "100", sport_id: "14" });
+      const response = await fetch(`https://api.betika.com/v1/uo/matches?${query}`, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!response.ok) return { fixtures, unavailable: [`Betika public schedule: HTTP ${response.status}`] };
+      const body = (await response.json()) as { data?: BetikaScheduleRow[] };
+      const rows = Array.isArray(body.data) ? body.data : [];
+      if (!rows.length) break;
+      for (const row of rows) {
+        if (!row.home_team?.trim() || !row.away_team?.trim() || row.is_esport || row.is_srl) continue;
+        if (/women|wfc|esport|srl/i.test(`${row.home_team} ${row.away_team}`)) continue;
+        const kickoffMs = row.start_time ? parseBetikaKickoff(row.start_time) : null;
+        if (kickoffMs === null) continue;
+        const kickoffAt = new Date(kickoffMs).toISOString();
+        const date = kickoffAt.slice(0, 10);
+        if (kickoffMs <= Date.now()) continue;
+        if (date < from || date > through) continue;
+        const key = `${date}:${row.home_team.trim().toLowerCase()}:${row.away_team.trim().toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fixtures.push({
+          id: `betika-${date}-${row.home_team.trim()}-${row.away_team.trim()}`.replace(/[^a-zA-Z0-9-]/g, "-"),
+          code: "BETIKA",
+          competition: row.competition_name?.trim() || "Betika football schedule",
+          date,
+          home: row.home_team.trim(),
+          away: row.away_team.trim(),
+          round: null,
+          sourceUrl: "https://www.betika.com/en-ke/",
+          sourceKind: "betika-public",
+          kickoffAt,
+          status: null,
+        });
+      }
+      if (rows.length < 100) break;
+    }
+    return { fixtures, unavailable: [] as string[] };
+  } catch {
+    return { fixtures, unavailable: ["Betika public schedule: source could not be reached"] };
+  }
+}
+
+async function loadOddsApiFixtures(from: string, through: string) {
+  const key = env("ODDS_API_KEY");
+  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: [] as string[] };
+  const sports = [
+    "soccer_epl", "soccer_efl_champ", "soccer_germany_bundesliga", "soccer_spain_la_liga",
+    "soccer_france_ligue_one", "soccer_italy_serie_a", "soccer_netherlands_eredivisie",
+    "soccer_portugal_primeira_liga", "soccer_japan_j_league", "soccer_japan_j_league_cup",
+    "soccer_hong_kong_1st_division",
+  ];
+  const fixtures: ExpandedFixture[] = [];
+  const unavailable: string[] = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < sports.length) {
+      const sport = sports[cursor++];
+      try {
+        const query = new URLSearchParams({ apiKey: key, regions: "eu,uk", markets: "h2h", oddsFormat: "decimal" });
+        const response = await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/odds/?${query}`, { signal: AbortSignal.timeout(9000) });
+        if (!response.ok) { unavailable.push(`The Odds API ${sport}: HTTP ${response.status}`); continue; }
+        const rows = (await response.json()) as Array<{ id?: string; sport_title?: string; commence_time?: string; home_team?: string; away_team?: string }>;
+        for (const row of rows) {
+          if (!row.id || !row.commence_time || !row.home_team || !row.away_team) continue;
+          const date = row.commence_time.slice(0, 10);
+          if (Date.parse(row.commence_time) <= Date.now()) continue;
+          if (date < from || date > through) continue;
+          fixtures.push({ id: `odds-${row.id}`, code: `ODDS-${sport.replace(/^soccer_/, "")}`, competition: row.sport_title || sport.replace(/^soccer_/, ""), date, home: row.home_team, away: row.away_team, round: null, sourceUrl: "https://the-odds-api.com/", sourceKind: "odds-api", kickoffAt: row.commence_time, status: null });
+        }
+      } catch { unavailable.push(`The Odds API ${sport}: source could not be reached`); }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, () => worker()));
+  return { fixtures, unavailable };
 }
 
 function existingKeys(year: number) {
@@ -170,7 +264,11 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   const from = now.toISOString().slice(0, 10);
   const tomorrow = dayAfter(from, 1);
   const through = dayAfter(from, 30);
-  const api = await loadApiFootballFixtures(from, tomorrow);
+  const [api, odds, betika] = await Promise.all([
+    loadApiFootballFixtures(from, tomorrow),
+    loadOddsApiFixtures(from, tomorrow),
+    loadBetikaPublicFixtures(from, through),
+  ]);
   const existing = existingKeys(now.getUTCFullYear());
   const sourceByFile = new Map<string, ExpandedFixture[]>();
   const unavailable: string[] = [];
@@ -235,7 +333,7 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   };
   await Promise.all(Array.from({ length: 4 }, () => worker()));
 
-  const allFixtures = [...api.fixtures, ...sourceByFile.values()].flat();
+  const allFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat();
   const seen = new Set<string>();
   const fixtures = allFixtures.filter((fixture) => {
     const key = `${fixture.date}:${norm(fixture.home)}:${norm(fixture.away)}`;
@@ -251,6 +349,8 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   const competitions = [
     ...COMPETITIONS.map((competition) => ({ code: competition.code, label: competition.label })),
     ...api.fixtures.map((fixture) => ({ code: fixture.code, label: fixture.competition })),
+    ...odds.fixtures.map((fixture) => ({ code: fixture.code, label: fixture.competition })),
+    ...betika.fixtures.map((fixture) => ({ code: fixture.code, label: fixture.competition })),
   ].filter((competition, index, list) => list.findIndex((item) => item.code === competition.code) === index);
 
   return {
@@ -265,10 +365,10 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
       count: counts.get(competition.code) ?? 0,
     })),
     fixtures,
-    unavailable: [...unavailable, ...api.unavailable],
+    unavailable: [...unavailable, ...api.unavailable, ...odds.unavailable, ...betika.unavailable],
     today: from,
     tomorrow,
-    liveProvider: api.fixtures.length > 0,
+    liveProvider: api.fixtures.length > 0 || odds.fixtures.length > 0 || betika.fixtures.length > 0,
   };
 }
 

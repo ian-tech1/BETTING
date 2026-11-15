@@ -15,6 +15,7 @@
 - Normalize fixtures, results, lineups, statistics, weather, and authorized odds feeds through server-side adapters with source, timestamp, freshness, coverage, and error metadata.
 - Recognize documented provider-key aliases, restart-safe server configuration, and report configured provider status from the live server process rather than stale browser assumptions.
 - Load all available API-Football fixtures for today and tomorrow, retain the 30-day public schedule fallback, show kickoff/source metadata, and provide explicit Today/Tomorrow filters.
+- If API-Football is suspended or The Odds API rejects a credential, continue with the accessible Betika public schedule for upcoming/ready coverage and show the provider error instead of an empty board.
 - Match bookmaker events only on exact validated home/away/kickoff identity; never silently substitute another bookmaker, stale price, demo estimate, or schedule-only row.
 - Support Betika, SportPesa, 1xBet, and other bookmaker connectors only when an official/licensed/authorized feed and credentials are configured; otherwise show unavailable or manual-entry status.
 - Add protected sync/snapshot/settlement job boundaries that can run in one process or be split into workers later.
@@ -25,6 +26,7 @@
 - Add audit visibility for provider changes, model versions, sync attempts, and admin actions.
 
 ## Jackpot and interface
+- Keep the curated Betika jackpot event separate from the general Betika football schedule; ordinary bookmaker matches belong under Upcoming/Ready, not Jackpot.
 - Improve the jackpot flow with clear source/timestamp chips, exact event matching, one-pick-per-event behavior, confidence/uncertainty presentation, and responsible-gambling copy.
 - Improve mobile and desktop hierarchy, provider status, match detail, evidence drill-down, performance, and model-monitor displays without copying proprietary bookmaker code or branding.
 

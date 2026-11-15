@@ -99,29 +99,10 @@ function eligibleBetikaRow(row: BetikaRow, want: Want, now: number) {
   return { home, away, kickoff, odds };
 }
 
-function eligibleAnyBetikaRow(row: BetikaRow, now: number) {
-  const home = row.home_team?.trim() ?? "";
-  const away = row.away_team?.trim() ?? "";
-  const kickoff = row.start_time ? parseBetikaKickoff(row.start_time) : null;
-  if (!home || !away || row.is_esport || row.is_srl || /women|wfc|esport|srl/i.test(`${home} ${away}`)) return null;
-  if (kickoff === null || kickoff < now || kickoff - now > MAX_BETIKA_FIXTURE_AGE_MS) return null;
-  const odds = { home: Number(row.home_odd), draw: Number(row.neutral_odd), away: Number(row.away_odd) };
-  if (!Object.values(odds).every((odd) => Number.isFinite(odd) && odd > 1.01 && odd <= 100)) return null;
-  return { home, away, kickoff, odds };
-}
-
 async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
   let cursor = 0;
   const accepted = new Map<string, LiveGame>();
   const now = Date.now();
-  const allRows = await searchBetika("");
-  for (const row of allRows) {
-    const match = eligibleAnyBetikaRow(row, now);
-    if (!match) continue;
-    const kickoff = new Date(match.kickoff).toISOString();
-    const id = stableFixtureId("betika", match.home, match.away, kickoff);
-    accepted.set(id, { id, league: row.competition_name ?? "Competition unavailable", when: formatKickoff(match.kickoff), kickoff, home: match.home, away: match.away, odds: match.odds, found: true });
-  }
   const worker = async () => {
     while (cursor < BETIKA.length) {
       const want = BETIKA[cursor++];

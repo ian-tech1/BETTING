@@ -109,9 +109,10 @@ export function Ready() {
         <CoverageStat value="4" label="Odds source choices" />
       </div>
       <p className="text-xs text-muted">
-        The 152 cards are the app’s bundled set, not every bookmaker match. Use the expanded
-        schedule above to load extra public fixtures in eight supported competitions; those
-        schedule-only rows do not include the statistics or odds needed for a model pick.
+        The bundled cards are the app’s verified local prediction set, not every bookmaker match.
+        The expanded schedule below merges live API-Football, The Odds API, and Betika public
+        schedule rows for today and tomorrow, then falls back to public league schedules. Exact
+        team profiles receive the full prediction lab; unmatched rows are labeled as limited-data.
       </p>
       <ExpandedFixtures />
       <details className="rounded-card border border-line bg-surface p-4">
