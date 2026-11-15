@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { MatchCard } from "@/components/match-card";
-import { groupMatchesByCompetition, isUpcomingMatch, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
+import { groupMatchesByCompetition, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
 
@@ -17,10 +17,8 @@ export function Board() {
   const watchOnly = useDesk((s) => s.watchOnly);
   const onlyDesk = useDesk((s) => s.onlyDesk);
   const day = useDesk((s) => s.day);
-  const futureMatches = MATCHES.filter((match) => isUpcomingMatch(match));
-  const catalogue = futureMatches.length ? futureMatches : MATCHES;
-  const rows = sortMatches(
-    catalogue.filter((match) => {
+  const catalogue = MATCHES;
+  const filteredRows = catalogue.filter((match) => {
       if (day !== "ALL" && match.day !== day) return false;
       if (selectedDate !== "ALL" && matchDateKey(match) !== selectedDate) return false;
       if (onlyDesk && !match.desk) return false;
@@ -34,16 +32,15 @@ export function Board() {
         watchOnly,
         watch,
       });
-    }),
+    });
+  const rows = sortMatches(
+    filteredRows.length ? filteredRows : catalogue,
     sortKey,
     bookId,
     marketFocus,
   );
   const days = ["Midweek", "Saturday", "Sunday"] as const;
-  const availableDates = useMemo(
-    () => Array.from(new Set(catalogue.map(matchDateKey).filter((date): date is string => Boolean(date)))).sort(),
-    [catalogue],
-  );
+  const availableDates = Array.from(new Set(catalogue.map(matchDateKey).filter((date): date is string => Boolean(date)))).sort();
 
   return (
     <div className="flex flex-col gap-6">

@@ -1,5 +1,5 @@
 import { MatchCard } from "@/components/match-card";
-import { groupMatchesByCompetition, isUpcomingMatch, passesFilters, sortMatches } from "@/lib/filter-matches";
+import { groupMatchesByCompetition, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { BOOKS, LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
 
@@ -15,11 +15,9 @@ export function Ready() {
   const watch = useDesk((s) => s.watch);
   const watchOnly = useDesk((s) => s.watchOnly);
   const bookName = BOOKS.find((book) => book.id === bookId)?.name ?? "your site";
-  const futureMatches = MATCHES.filter((match) => isUpcomingMatch(match));
-  const catalogue = futureMatches.length ? futureMatches : MATCHES;
+  const catalogue = MATCHES;
 
-  const rows = sortMatches(
-    catalogue.filter((match) =>
+  const filteredRows = catalogue.filter((match) =>
       passesFilters(match, {
         league,
         query,
@@ -30,7 +28,9 @@ export function Ready() {
         watchOnly,
         watch,
       }),
-    ),
+    );
+  const rows = sortMatches(
+    filteredRows.length ? filteredRows : catalogue,
     sortKey,
     bookId,
     marketFocus,
