@@ -1,0 +1,123 @@
+import { createServerFn } from "@tanstack/react-start";
+import { KICKOFF_ISO } from "@/data/kickoffs";
+import { RECENT, actualSide, findAny } from "@/lib/price";
+import { buildConsensus } from "@/lib/consensus";
+import type { Signals } from "@/lib/signals";
+import type { SourceRecord } from "@/lib/consensus";
+import type { Triple } from "@/lib/engines";
+import { runBacktest, type BacktestReport } from "@/lib/backtest";
+
+export type SignalReply = Signals & { used: string[] };
+
+/** Extra signals for one fixture. Returns an empty set when no provider key is configured. */
+export const getMatchSignals = createServerFn({ method: "GET" })
+  .validator((id: string) => {
+    if (typeof id !== "string" || id.length > 80 || !/^[a-z0-9-]+$/i.test(id)) throw new Error("Invalid fixture ID");
+    return id;
+  })
+  .handler(async ({ data: id }): Promise<SignalReply> => {
+    const match = findAny(id);
+    if (!match) return { used: [] };
+    const { buildSignals } = await import("@/lib/signals.server");
+    const base = buildConsensus(match.home, match.away).probabilities;
+    return buildSignals(match.home.name, match.away.name, base, {
+      id: match.id,
+      home: match.home.name,
+      away: match.away.name,
+      league: match.league,
+      venue: match.venue,
+      kickoffAt: KICKOFF_ISO[match.id] ?? null,
+    });
+  });
+
+export const getProviderStatus = createServerFn({ method: "GET" }).handler(async () => {
+  const { env } = await import("@/lib/env.server");
+  return {
+    odds: !!env("ODDS_API_KEY"),
+    apiFootball: !!env("API_FOOTBALL_KEY"),
+    footballData: !!env("FOOTBALL_DATA_KEY"),
+    ai: !!env("GEMINI_API_KEY"),
+  };
+});
+
+/** Only prospective, settled forecast-log rows may train the live consensus. */
+export const getPredictionLearningHistory = createServerFn({ method: "GET" }).handler(async (): Promise<SourceRecord[]> => {
+  try {
+    const { getSql, ensureDbReady } = await import("@/lib/db");
+    const { MODEL_VERSION } = await import("@/lib/tracker");
+    await ensureDbReady();
+    const sql = await getSql();
+    const rows = await sql<Record<string, unknown>>`
+      select engine_home, engine_draw, engine_away, ai_home, ai_draw, ai_away,
+             final_home, final_draw, final_away, league, result, recorded_at, kickoff_at
+      from prediction_log
+      where result is not null and recorded_at < kickoff_at and model_version = ${MODEL_VERSION}
+      order by kickoff_at desc limit 100
+    `;
+    const asTriple = (r: Record<string, unknown>, prefix: string): Triple => ({
+      home: Number(r[`${prefix}_home`]), draw: Number(r[`${prefix}_draw`]), away: Number(r[`${prefix}_away`]),
+    });
+    const asIso = (value: unknown) => new Date(value as string | Date).toISOString();
+    return rows.reverse().map((r) => ({
+      engine: asTriple(r, "engine"),
+      ai: asTriple(r, "ai"),
+      final: asTriple(r, "final"),
+      result: r.result as SourceRecord["result"],
+      league: String(r.league),
+      recordedAt: asIso(r.recorded_at),
+      kickoffAt: asIso(r.kickoff_at),
+    }));
+  } catch {
+    return [];
+  }
+});
+
+/**
+ * Records every finished match on the server. The server computes both predictions itself from
+ * bundled data, so a client cannot forge a result. Idempotent: a match is stored once.
+ */
+export const settleKnownResults = createServerFn({ method: "POST" }).handler(async (): Promise<SourceRecord[]> => {
+  const { getSql, ensureDbReady, checkDatabaseHealth } = await import("@/lib/db");
+  if (!(await checkDatabaseHealth()).connected) return [];
+  await ensureDbReady();
+  const sql = await getSql();
+  for (const m of RECENT) {
+    const c = buildConsensus(m.home, m.away);
+    await sql`insert into settled_results (match_id, engine_home, engine_draw, engine_away, ai_home, ai_draw, ai_away, result)
+      values (${m.id}, ${c.engineProbs.home}, ${c.engineProbs.draw}, ${c.engineProbs.away}, ${c.aiProbs.home}, ${c.aiProbs.draw}, ${c.aiProbs.away}, ${actualSide(m)})
+      on conflict (match_id) do nothing`;
+  }
+  const rows = await sql<Record<string, number | string>>`select * from settled_results order by settled_at desc limit 100`;
+  return rows.reverse().map((r) => ({
+    engine: { home: Number(r.engine_home), draw: Number(r.engine_draw), away: Number(r.engine_away) },
+    ai: { home: Number(r.ai_home), draw: Number(r.ai_draw), away: Number(r.ai_away) },
+    result: r.result as SourceRecord["result"],
+  }));
+});
+
+
+/**
+ * Historical backtest: scores every settled match on record against its real final result.
+ * Reads the whole settled_results table (not just the latest 100) so the sample grows as matches finish.
+ */
+export const getBacktest = createServerFn({ method: "GET" }).handler(async (): Promise<BacktestReport> => {
+  const { getSql, ensureDbReady, checkDatabaseHealth } = await import("@/lib/db");
+  if (!(await checkDatabaseHealth()).connected) return runBacktest([]);
+  await ensureDbReady();
+  const sql = await getSql();
+  for (const m of RECENT) {
+    const c = buildConsensus(m.home, m.away);
+    await sql`insert into settled_results (match_id, engine_home, engine_draw, engine_away, ai_home, ai_draw, ai_away, result)
+      values (${m.id}, ${c.engineProbs.home}, ${c.engineProbs.draw}, ${c.engineProbs.away}, ${c.aiProbs.home}, ${c.aiProbs.draw}, ${c.aiProbs.away}, ${actualSide(m)})
+      on conflict (match_id) do nothing`;
+  }
+  const rows = await sql<Record<string, number | string>>`select * from settled_results order by settled_at asc`;
+  return runBacktest(
+    rows.map((r) => ({
+      id: String(r.match_id),
+      engine: { home: Number(r.engine_home), draw: Number(r.engine_draw), away: Number(r.engine_away) },
+      ai: { home: Number(r.ai_home), draw: Number(r.ai_draw), away: Number(r.ai_away) },
+      result: r.result as "home" | "draw" | "away",
+    })),
+  );
+});

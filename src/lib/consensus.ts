@@ -1,0 +1,141 @@
+import type { Side } from "@/data/weekend";
+import { argmax, predictionFeeds, type Triple } from "./engines";
+import { buildAdvancedReport } from "./advanced-predictors";
+import { blendWithMarket, brier, calibrate, decide, fitTemperature, removeVig } from "./accuracy";
+import { applySignals, confidenceBand, reliabilityAdjust, type Signals } from "./signals";
+import { adjustedLambdas } from "./engines";
+import { applyLeagueDrawPrior, type FreshnessReport } from "./analysis";
+
+export type SourceRecord = { engine: Triple; ai: Triple; final?: Triple; result: keyof Triple; league?: string; recordedAt?: string; kickoffAt?: string };
+export type Color = "#10B981" | "#F59E0B" | "#EF4444" | "#06B6D4";
+
+/** Weight the statistical engine and the AI-style lab by Brier skill over the last 100 settled matches. */
+export function accuracyWeights(history: SourceRecord[], window = 100) {
+  const last = history.slice(-window);
+  if (last.length < 20) return { engine: 0.5, ai: 0.5, sample: last.length };
+  const skill = (k: "engine" | "ai") =>
+    Math.max(0.05, 1 - brier(last.map((r) => ({ p: r[k], result: r.result }))) / 0.667);
+  const e = skill("engine");
+  const a = skill("ai");
+  return { engine: e / (e + a), ai: a / (e + a), sample: last.length };
+}
+
+export type Consensus = {
+  probabilities: Triple;
+  pick: keyof Triple;
+  code: string; // 1 / X / 2 or a double chance such as 1X
+  tier: "A" | "B" | "C" | "PASS";
+  color: Color;
+  label: string;
+  conflict: boolean; // engine and AI lab disagreed before reconciliation
+  enginePick: keyof Triple;
+  aiPick: keyof Triple;
+  weights: { engine: number; ai: number; sample: number };
+  cautions: string[];
+  engineProbs: Triple;
+  aiProbs: Triple;
+  signalNotes: string[];
+  band: { low: number; high: number; stability: number };
+  freshness: FreshnessReport;
+};
+
+const TIERS = ["A", "B", "C", "PASS"] as const;
+
+export function buildConsensus(
+  home: Side,
+  away: Side,
+  opts: { odds?: Triple; history?: SourceRecord[]; league?: string; live?: boolean; dataAgeHours?: number; signals?: Signals } = {},
+): Consensus {
+  const engine = predictionFeeds(home, away);
+  const ai = buildAdvancedReport(home, away);
+  const history = opts.history ?? [];
+  const weights = accuracyWeights(history);
+  const mixed = {
+    home: engine.blend.home * weights.engine + ai.ensemble.home * weights.ai,
+    draw: engine.blend.draw * weights.engine + ai.ensemble.draw * weights.ai,
+    away: engine.blend.away * weights.engine + ai.ensemble.away * weights.ai,
+  };
+  const market = opts.odds ? removeVig(opts.odds) : null;
+  const withSignals = applySignals(mixed, opts.signals);
+  const past = history.slice(-100).map((r) => ({ p: r.final ?? r.engine, result: r.result }));
+  const temperature = fitTemperature(past);
+  let probabilities = calibrate(
+    reliabilityAdjust(
+      blendWithMarket(withSignals.p, market, 0.5),
+      history.slice(-100).map((r) => ({ p: r.final ?? { home: (r.engine.home + r.ai.home) / 2, draw: (r.engine.draw + r.ai.draw) / 2, away: (r.engine.away + r.ai.away) / 2 }, result: r.result })),
+    ),
+    temperature,
+  );
+  const leagueHistory = opts.league ? history.filter((r) => r.league === opts.league) : [];
+  if (leagueHistory.length >= 20) {
+    probabilities = applyLeagueDrawPrior(probabilities, leagueHistory.filter((r) => r.result === "draw").length, leagueHistory.length);
+  } else if (opts.signals?.drawPrior) {
+    probabilities = applyLeagueDrawPrior(probabilities, opts.signals.drawPrior.draws, opts.signals.drawPrior.sample);
+  }
+  const lam = adjustedLambdas(home, away);
+  const band = confidenceBand(lam.home, lam.away);
+  const pick = argmax(probabilities);
+  const agreement = (engine.agree / engine.core + ai.agreementRate) / 2;
+  const freshness: FreshnessReport = opts.signals?.freshness ?? {
+    status: "missing",
+    action: "pass",
+    ageHours: null,
+    reasons: ["No timestamped required team-data source is available."],
+  };
+  const age = freshness.status === "fresh" ? (freshness.ageHours ?? opts.dataAgeHours ?? 0) : (freshness.ageHours ?? 49);
+  const base = decide(probabilities, agreement, age);
+
+  // Extra reliability checks, each lowers confidence one step.
+  const cautions: string[] = [];
+  if (freshness.action === "pass") cautions.push("Fresh required data is missing; the final tip is PASS.");
+  else if (freshness.action === "downgrade") cautions.push("Required data is stale; confidence has been downgraded.");
+  cautions.push(...freshness.reasons);
+  if (!ai.stressStable) cautions.push("Result flips under a stress test");
+  if (ai.sampleLabel === "limited") cautions.push("Small sample of games");
+  if (ai.spread > 0.12) cautions.push("Models are widely spread");
+  if (market && argmax(market) !== pick) cautions.push("Market favours a different outcome");
+  if (band.stability < 0.6) cautions.push("Pick unstable when goal rates are perturbed");
+  if (opts.signals?.dispersion !== undefined && opts.signals.dispersion > 0.1) cautions.push("Bookmakers disagree");
+  const conflict = argmax(engine.blend) !== argmax(ai.ensemble);
+  if (conflict) cautions.push("Engine and AI lab disagreed; reconciled");
+  const steps = cautions.filter((c) => !c.includes("reconciled")).length;
+  const idx = Math.min(3, TIERS.indexOf(base.tier) + steps + (freshness.action === "downgrade" && age <= 48 ? 1 : 0));
+  const tier = freshness.action === "pass" ? "PASS" : TIERS[idx];
+  const code = tier === "PASS" ? "PASS" : base.pick;
+
+  const color: Color = opts.live
+    ? "#06B6D4"
+    : tier === "PASS" || probabilities[pick] < 0.42
+      ? "#EF4444"
+      : tier === "A" && pick !== "draw"
+        ? "#10B981"
+        : "#F59E0B";
+  const label = opts.live
+    ? "Live consensus update"
+    : color === "#10B981"
+      ? "High-confidence consensus"
+      : color === "#F59E0B"
+        ? pick === "draw" ? "Draw option, moderate confidence" : "Moderate confidence"
+        : "High risk, lower probability";
+  return { probabilities, pick, code, tier, color, label, conflict, enginePick: argmax(engine.blend), aiPick: ai.pick, weights, cautions, engineProbs: engine.blend, aiProbs: ai.ensemble, signalNotes: withSignals.notes, band, freshness };
+}
+
+/**
+ * Live Final tip: the pre-match consensus fades into the in-play probabilities as the match goes on.
+ * In-play already contains the score, so its weight grows with the clock (20% at kick-off, 85% late).
+ */
+export function liveConsensus(pre: Consensus, play: Triple, minute: number): Consensus {
+  const w = minute < 0 ? 0.2 : Math.min(0.85, 0.2 + (minute / 90) * 0.65);
+  const mixed = {
+    home: pre.probabilities.home * (1 - w) + play.home * w,
+    draw: pre.probabilities.draw * (1 - w) + play.draw * w,
+    away: pre.probabilities.away * (1 - w) + play.away * w,
+  };
+  const sum = mixed.home + mixed.draw + mixed.away || 1;
+  const probabilities = { home: mixed.home / sum, draw: mixed.draw / sum, away: mixed.away / sum };
+  const pick = argmax(probabilities);
+  const top = probabilities[pick];
+  const tier = top >= 0.7 ? "A" : top >= 0.55 ? "B" : top >= 0.45 ? "C" : "PASS";
+  const code = tier === "PASS" ? "PASS" : pick === "home" ? "1" : pick === "draw" ? "X" : "2";
+  return { ...pre, probabilities, pick, tier, code, color: "#06B6D4", label: "Live consensus update", conflict: false };
+}
