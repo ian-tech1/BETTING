@@ -27,6 +27,20 @@ type BetikaRow = {
   is_srl?: boolean;
 };
 
+type BetikaJackpotEvent = {
+  meta?: {
+    id?: string;
+    event_name?: string;
+    status?: string;
+    total_games?: string;
+  };
+  data?: Array<BetikaRow & {
+    jackpot_match_id?: string;
+    pos?: string;
+    odds?: Array<{ sub_type_id?: string; display?: string; odd_value?: string }>;
+  }>;
+};
+
 const BETIKA: Want[] = [
   { home: "Alaves", away: "Deportivo A Coruna" },
   { home: "Elversberg", away: "Freiburg" },
@@ -103,6 +117,61 @@ function eligibleBetikaRow(row: BetikaRow, want: Want, now: number) {
 }
 
 async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
+  try {
+    const eventsResponse = await fetch("https://api.betika.com/v1/jackpot/events", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (eventsResponse.ok) {
+      const events = (await eventsResponse.json()) as Array<{
+        id?: string;
+        event_name?: string;
+        status?: string;
+        total_games?: string;
+      }>;
+      const active = events.find((event) => event.status === "ACTIVE") ?? events[0];
+      if (active?.id) {
+        const detailResponse = await fetch(
+          `https://api.betika.com/v1/jackpot/event?id=${encodeURIComponent(active.id)}`,
+          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) },
+        );
+        if (detailResponse.ok) {
+          const detail = (await detailResponse.json()) as BetikaJackpotEvent;
+          const games = (detail.data ?? [])
+            .map((row): LiveGame | null => {
+              const oneXtwo = (row.odds ?? []).filter((odd) => odd.sub_type_id === "1");
+              const byDisplay = (display: string) =>
+                Number(oneXtwo.find((odd) => odd.display === display)?.odd_value);
+              const kickoff = row.start_time ? parseBetikaKickoff(row.start_time) : null;
+              const odds = { home: byDisplay("1"), draw: byDisplay("X"), away: byDisplay("2") };
+              if (!row.home_team || !row.away_team || !row.competition_name || kickoff === null) return null;
+              if (!Object.values(odds).every((odd) => Number.isFinite(odd) && odd > 1.01 && odd <= 100)) return null;
+              const kickoffIso = new Date(kickoff).toISOString();
+              return {
+                id: stableFixtureId(`betika-jackpot-${active.id}`, row.home_team, row.away_team, kickoffIso),
+                league: row.competition_name,
+                when: formatKickoff(kickoff),
+                kickoff: kickoffIso,
+                home: row.home_team.trim(),
+                away: row.away_team.trim(),
+                odds,
+                found: true,
+              };
+            })
+            .filter((game): game is LiveGame => game !== null)
+            .sort((left, right) => Date.parse(left.kickoff ?? "") - Date.parse(right.kickoff ?? ""));
+          if (games.length) {
+            return {
+              games,
+              status: `Betika ${active.event_name ?? "active Jackpot"} loaded ${games.length}/${active.total_games ?? games.length} games from official public event ${active.id}.`,
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to the older exact-match fallback if the public event service is temporarily unavailable.
+  }
   let cursor = 0;
   const accepted = new Map<string, LiveGame>();
   const now = Date.now();
