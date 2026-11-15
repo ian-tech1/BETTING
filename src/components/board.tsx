@@ -3,7 +3,6 @@ import { MatchCard } from "@/components/match-card";
 import { groupMatchesByCompetition, isUpcomingMatch, matchDateKey, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
-import { ExpandedFixtures } from "@/components/expanded-fixtures";
 
 export function Board() {
   const [selectedDate, setSelectedDate] = useState("ALL");
@@ -52,7 +51,6 @@ export function Board() {
         <p className="mt-2 text-sm text-muted">Today and tomorrow, grouped by competition. Open a game for its prediction.</p>
       </div>
       <DatePicker selectedDate={selectedDate} setSelectedDate={setSelectedDate} availableDates={availableDates} />
-      <ExpandedFixtures />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
           No upcoming game matches those filters.

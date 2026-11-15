@@ -39,7 +39,6 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   const watch = useDesk((s) => s.watch);
   const toggleWatch = useDesk((s) => s.toggleWatch);
   const setOpen = useDesk((s) => s.setOpen);
-  const setPreview = useDesk((s) => s.setPreview);
   const toggleLeg = useDesk((s) => s.toggleLeg);
   const legs = useDesk((s) => s.legs);
   const setQuote = useDesk((s) => s.setQuote);
@@ -162,7 +161,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
     <article className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
       <div className="flex items-start justify-between gap-3 text-sm text-muted">
         <p>
-          {match.code} · {match.dateLabel} · {match.time} UK
+          {match.league} · {match.dateLabel} · {match.time} UK
           {now !== null && kick !== null ? ` · ${countdown(kick, now)}` : ""}
         </p>
         <button
@@ -208,6 +207,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         <div className="text-right">
           <p className="text-xs text-muted">Score</p>
           <p className="font-display text-2xl tabular-nums">{match.score}</p>
+          <p className="text-[10px] text-muted">estimated score</p>
         </div>
       </div>
 
@@ -220,28 +220,24 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           </div>
         ))}
       </div>
-      <div className="rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" role="status" aria-label="Visible fixture prediction and odds">
+      <div className="rounded-card border-2 border-signal/70 bg-raised p-3" role="status" aria-label="Prediction and odds">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-            <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "PASS · verify data" : `${final.code} · ${selectionName(match, final.pick)}`}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-signal">AI recommendation</p>
+            <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "NO CLEAR PICK" : `${final.code} · ${selectionName(match, final.pick)}`}</p>
           </div>
-          <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.tier}<br />Scoreline model: {match.score}<br />{final.enginePick === final.aiPick ? "Engine + AI aligned" : "Engine / AI split"}</p>
+          <p className="text-right text-xs text-muted">{final.tier === "PASS" ? "Insufficient evidence" : `${Math.round(final.probabilities[final.pick] * 100)}% · ${final.tier}`}<br />{final.enginePick === final.aiPick ? "Engine + AI aligned" : "Engine / AI split"}<br />Risk: {riskBand(Number.isFinite(shown) ? shown : 0)}</p>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           {(["home", "draw", "away"] as const).map((pick) => (
-            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
-              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · FINAL" : ""}
+            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-signal bg-signal font-semibold text-ink" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && pick === final.pick}>
+              <span className="block">{pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}</span>
+              <span className="mt-1 block font-mono text-sm">{show1x2(pick, pick === "home" ? home.odds : pick === "draw" ? draw.odds : away.odds, `${match.id}:${pick}:${bookId}`)}</span>
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-red-100/80">The highlighted FINAL outcome is selected automatically when it passes the model gate. PASS means the system does not recommend a single result.</p>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-          <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">1 · {match.home.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("home", home.odds, `${match.id}:home:${bookId}`)}</p></div>
-          <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>
-          <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">2 · {match.away.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("away", away.odds, `${match.id}:away:${bookId}`)}</p></div>
-        </div>
-        <p className="mt-2 text-[11px] text-muted">Odds shown from {BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"} · open the odds panel to check exact public quotes.</p>
+        <p className="mt-2 text-[11px] text-muted">The lime button is the single AI recommendation. Odds shown from {BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"}; blank or estimated prices are never presented as verified live quotes.</p>
+        <p className="mt-2 text-xs text-muted">{match.read}</p>
       </div>
       <PredictionLab match={match} />
 
@@ -551,7 +547,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => setPreview(match.id)}
+          onClick={() => setOpen(match.id)}
           className="h-11 flex-1 rounded-full border border-line text-sm"
         >
           Preview
@@ -561,7 +557,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           onClick={() => setOpen(match.id)}
           className="h-11 flex-1 rounded-full border border-line text-sm"
         >
-          Sheet
+          Full Analysis
         </button>
         <button
           type="button"

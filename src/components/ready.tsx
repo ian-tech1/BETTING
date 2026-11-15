@@ -2,7 +2,6 @@ import { MatchCard } from "@/components/match-card";
 import { groupMatchesByCompetition, isUpcomingMatch, passesFilters, sortMatches } from "@/lib/filter-matches";
 import { BOOKS, LEAGUES, MATCHES } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
-import { ExpandedFixtures } from "@/components/expanded-fixtures";
 
 
 export function Ready() {
@@ -19,7 +18,7 @@ export function Ready() {
 
   const rows = sortMatches(
     MATCHES.filter((match) =>
-      isUpcomingMatch(match) && passesFilters(match, {
+      isUpcomingMatch(match) && match.desk !== null && passesFilters(match, {
         league,
         query,
         bookId,
@@ -38,10 +37,9 @@ export function Ready() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="font-display text-4xl">Predictions, already read</h1>
-        <p className="mt-2 text-sm text-muted">Predictions for upcoming games at {bookName}. Open a card for the model, scoreline, odds, and warnings.</p>
+        <h1 className="font-display text-4xl">Ready games</h1>
+        <p className="mt-2 text-sm text-muted">Analysis-ready games at {bookName}. Every game uses the same full prediction card as Upcoming.</p>
       </div>
-      <ExpandedFixtures />
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
           Nothing in this category clears the filters. Widen the edge or turn off value-only.
