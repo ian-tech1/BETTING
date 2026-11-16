@@ -110,14 +110,16 @@ async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
   if (!key) return [];
   const competitions = ["PL", "ELC", "BL1", "PD", "FL1", "SA", "DED", "PPL"];
   const to = new Date();
-  const from = new Date(Date.now() - 14 * 86400000);
+  // Results is a historical ledger, not an upcoming-fixture window. Keep a wide
+  // rolling range so yesterday and earlier dates remain selectable after a missed sync.
+  const from = new Date(Date.now() - 90 * 86400000);
   const results: RecentProviderResult[] = [];
   let cursor = 0;
   const worker = async () => {
     while (cursor < competitions.length) {
       const competition = competitions[cursor++];
       try {
-        const query = new URLSearchParams({ status: "FINISHED", dateFrom: from.toISOString().slice(0, 10), dateTo: to.toISOString().slice(0, 10), limit: "100" });
+        const query = new URLSearchParams({ status: "FINISHED", dateFrom: from.toISOString().slice(0, 10), dateTo: to.toISOString().slice(0, 10), limit: "500" });
         const response = await fetch(`https://api.football-data.org/v4/competitions/${competition}/matches?${query}`, { headers: { "X-Auth-Token": key, Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
         if (!response.ok) continue;
         const body = await response.json() as { matches?: any[] };
@@ -130,6 +132,29 @@ async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
     }
   };
   await Promise.all(Array.from({ length: 4 }, () => worker()));
+  // The live feeds can be empty for future-season dates or temporarily unavailable.
+  // OpenFootball supplies published completed scores without inventing a result.
+  const files = [
+    ["en.1", "EPL", "English Premier League"], ["en.2", "CHP", "English Championship"],
+    ["de.1", "BUN", "German Bundesliga"], ["es.1", "LAL", "Spanish La Liga"],
+    ["fr.1", "FRA", "French Ligue 1"], ["it.1", "SEA", "Italian Serie A"],
+    ["nl.1", "ERE", "Dutch Eredivisie"], ["pt.1", "POR", "Portuguese Primeira Liga"],
+  ] as const;
+  const year = to.getUTCFullYear();
+  const start = to.getUTCMonth() >= 6 ? year : year - 1;
+  const seasons = [`${start}-${String(start + 1).slice(-2)}`, `${start - 1}-${String(start).slice(-2)}`];
+  await Promise.all(seasons.flatMap((season) => files.map(async ([file, code, league]) => {
+    try {
+      const response = await fetch(`https://raw.githubusercontent.com/openfootball/football.json/master/${season}/${file}.json`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
+      if (!response.ok) return;
+      const body = await response.json() as { matches?: Array<{ date?: string; team1?: string; team2?: string; score?: { ft?: [number, number] } }> };
+      for (const match of body.matches ?? []) {
+        const score = match.score?.ft;
+        if (!match.date || !match.team1 || !match.team2 || !score || match.date < from.toISOString().slice(0, 10) || match.date > to.toISOString().slice(0, 10)) continue;
+        results.push({ id: `openfootball-${season}-${file}-${match.date}-${normalizeTeamName(match.team1)}-${normalizeTeamName(match.team2)}`, home: match.team1, away: match.team2, league, kickoffAt: `${match.date}T12:00:00.000Z`, homeGoals: score[0], awayGoals: score[1], source: `OpenFootball · ${code}` });
+      }
+    } catch { /* the other verified sources remain usable */ }
+  })));
   return results;
 }
 
