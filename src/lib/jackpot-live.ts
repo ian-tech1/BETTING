@@ -116,7 +116,7 @@ function eligibleBetikaRow(row: BetikaRow, want: Want, now: number) {
   return { home, away, kickoff, odds };
 }
 
-async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
+async function loadBetika(): Promise<{ games: LiveGame[]; status: string; eventName?: string; prize?: string; expiry?: string }> {
   try {
     const eventsResponse = await fetch("https://api.betika.com/v1/jackpot/events", {
       headers: { Accept: "application/json" },
@@ -128,15 +128,36 @@ async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
         event_name?: string;
         status?: string;
         total_games?: string;
+        event_expiry?: string;
+        prize?: string;
       }>;
-      const active = events.find((event) => event.status === "ACTIVE") ?? events[0];
-      if (active?.id) {
-        const detailResponse = await fetch(
-          `https://api.betika.com/v1/jackpot/event?id=${encodeURIComponent(active.id)}`,
-          { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) },
-        );
-        if (detailResponse.ok) {
-          const detail = (await detailResponse.json()) as BetikaJackpotEvent;
+      const candidates = await Promise.all(
+        events
+          .filter((event) => event.status === "ACTIVE" && event.id)
+          .map(async (event) => {
+            try {
+              const response = await fetch(
+                `https://api.betika.com/v1/jackpot/event?id=${encodeURIComponent(event.id!)}`,
+                { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) },
+              );
+              if (!response.ok) return null;
+              const detail = (await response.json()) as BetikaJackpotEvent;
+              const futureKickoffs = (detail.data ?? [])
+                .map((row) => row.start_time ? parseBetikaKickoff(row.start_time) : null)
+                .filter((kickoff): kickoff is number => kickoff !== null && kickoff > Date.now());
+              if (!futureKickoffs.length) return null;
+              return { event, detail, firstKickoff: Math.min(...futureKickoffs) };
+            } catch {
+              return null;
+            }
+          }),
+      );
+      const selected = candidates
+        .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
+        .sort((left, right) => left.firstKickoff - right.firstKickoff)[0];
+      if (selected?.event.id) {
+        const active = selected.event;
+        const detail = selected.detail;
           const games = (detail.data ?? [])
             .map((row): LiveGame | null => {
               const oneXtwo = (row.odds ?? []).filter((odd) => odd.sub_type_id === "1");
@@ -144,7 +165,7 @@ async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
                 Number(oneXtwo.find((odd) => odd.display === display)?.odd_value);
               const kickoff = row.start_time ? parseBetikaKickoff(row.start_time) : null;
               const odds = { home: byDisplay("1"), draw: byDisplay("X"), away: byDisplay("2") };
-              if (!row.home_team || !row.away_team || !row.competition_name || kickoff === null) return null;
+              if (!row.home_team || !row.away_team || !row.competition_name || kickoff === null || kickoff <= Date.now()) return null;
               if (!Object.values(odds).every((odd) => Number.isFinite(odd) && odd > 1.01 && odd <= 100)) return null;
               const kickoffIso = new Date(kickoff).toISOString();
               return {
@@ -164,11 +185,13 @@ async function loadBetika(): Promise<{ games: LiveGame[]; status: string }> {
             return {
               games,
               status: `Betika ${active.event_name ?? "active Jackpot"} loaded ${games.length}/${active.total_games ?? games.length} games from official public event ${active.id}.`,
+              eventName: active.event_name,
+              prize: active.prize,
+              expiry: active.event_expiry,
             };
-          }
-        }
       }
     }
+  }
   } catch {
     // Fall through to the older exact-match fallback if the public event service is temporarily unavailable.
   }
@@ -352,28 +375,13 @@ async function checkXbetPublicPage(): Promise<{ games: LiveGame[]; status: strin
 }
 
 export const refreshJackpot = createServerFn({ method: "GET" }).handler(async () => {
-  const [betika, sportpesa, xbet, eventResponse] = await Promise.all([
+  const [betika, sportpesa, xbet] = await Promise.all([
     loadBetika(),
     loadSportpesa(),
     checkXbetPublicPage(),
-    fetch("https://api.betika.com/v1/jackpot/events", {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8000),
-    }).catch(() => null),
   ]);
-  let prize = "";
-  let expiry = "";
-  if (eventResponse?.ok) {
-    const events = (await eventResponse.json()) as {
-      event_name?: string;
-      prize?: string;
-      event_expiry?: string;
-      status?: string;
-    }[];
-    const active = events.find((event) => event.status === "ACTIVE") ?? events[0];
-    prize = active?.prize ? `KES ${Number(active.prize).toLocaleString("en-KE")}` : "";
-    expiry = active?.event_expiry ?? "";
-  }
+  const prize = betika.prize ? `KES ${Number(betika.prize).toLocaleString("en-KE")}` : "";
+  const expiry = betika.expiry ?? "";
   return {
     checked: new Date().toISOString(),
     prize,
