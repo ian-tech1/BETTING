@@ -16,6 +16,13 @@ describe("accuracy layer", () => {
     assert.ok(Math.abs(sum(b) - 1) < 1e-9);
     assert.ok(calibrate(m).home < m.home);
   });
+  it("keeps bookmaker odds as supporting context instead of copying the shortest price", () => {
+    const independent = { home: 0.62, draw: 0.23, away: 0.15 };
+    const opposingMarket = { home: 0.25, draw: 0.25, away: 0.5 };
+    const blended = blendWithMarket(independent, opposingMarket);
+    assert.equal([...(["home", "draw", "away"] as const)].sort((a, b) => blended[b] - blended[a])[0], "home");
+    assert.ok(blended.home > blended.away);
+  });
   it("passes on genuinely open games and lowers tier on stale data", () => {
     assert.equal(decide({ home: 0.36, draw: 0.32, away: 0.32 }, 0.5).tier, "PASS");
     assert.equal(decide({ home: 0.6, draw: 0.25, away: 0.15 }, 0.8).tier, "A");

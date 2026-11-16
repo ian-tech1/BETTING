@@ -22,8 +22,8 @@ export function removeVig(odds: Triple): Triple | null {
   return norm({ home: inv[0] ** hi, draw: inv[1] ** hi, away: inv[2] ** hi });
 }
 
-/** 2. Market anchor: closing odds beat any stats-only model, so lean on them when a real quote exists. */
-export function blendWithMarket(model: Triple, market: Triple | null, marketWeight = 0.6): Triple {
+/** 2. Market context: real odds are a supporting signal, never the forecast itself. */
+export function blendWithMarket(model: Triple, market: Triple | null, marketWeight = 0.2): Triple {
   if (!market) return model;
   return norm({
     home: model.home * (1 - marketWeight) + market.home * marketWeight,

@@ -61,6 +61,7 @@ export function BacktestPanel() {
                 <Row label="Baseline: always home" c={r.baselines.alwaysHome} />
                 <Row label="Baseline: league base rates" c={r.baselines.frequency} />
                 <Row label="Baseline: coin-flip thirds" c={r.baselines.uniform} />
+                {r.baselines.lowestOdds ? <Row label="Baseline: lowest verified odds" c={r.baselines.lowestOdds} /> : null}
               </tbody>
             </table>
           </div>

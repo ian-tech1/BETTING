@@ -156,13 +156,33 @@ export const getBacktest = createServerFn({ method: "GET" }).handler(async (): P
       values (${m.id}, ${c.engineProbs.home}, ${c.engineProbs.draw}, ${c.engineProbs.away}, ${c.aiProbs.home}, ${c.aiProbs.draw}, ${c.aiProbs.away}, ${actualSide(m)})
       on conflict (match_id) do nothing`;
   }
-  const rows = await sql<Record<string, number | string>>`select * from settled_results order by settled_at asc`;
+  const rows = await sql<Record<string, unknown>>`
+    select s.*, p.source_snapshot
+    from settled_results s
+    left join prediction_log p on p.match_id = s.match_id
+    order by s.settled_at asc
+  `;
   return runBacktest(
-    rows.map((r) => ({
-      id: String(r.match_id),
-      engine: { home: Number(r.engine_home), draw: Number(r.engine_draw), away: Number(r.engine_away) },
-      ai: { home: Number(r.ai_home), draw: Number(r.ai_draw), away: Number(r.ai_away) },
-      result: r.result as "home" | "draw" | "away",
-    })),
+    rows.map((r) => {
+      let snapshot: Record<string, unknown> = {};
+      try {
+        const raw = typeof r.source_snapshot === "string" ? JSON.parse(r.source_snapshot) : r.source_snapshot;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) snapshot = raw as Record<string, unknown>;
+      } catch { /* malformed snapshots do not become market evidence */ }
+      const rawMarket = snapshot.market;
+      const market = rawMarket && typeof rawMarket === "object" && !Array.isArray(rawMarket)
+        ? rawMarket as Partial<Triple>
+        : null;
+      const verifiedMarket = market && [market.home, market.draw, market.away].every((value) => typeof value === "number" && Number.isFinite(value))
+        ? { home: Number(market.home), draw: Number(market.draw), away: Number(market.away) }
+        : undefined;
+      return {
+        id: String(r.match_id),
+        engine: { home: Number(r.engine_home), draw: Number(r.engine_draw), away: Number(r.engine_away) },
+        ai: { home: Number(r.ai_home), draw: Number(r.ai_draw), away: Number(r.ai_away) },
+        market: verifiedMarket,
+        result: r.result as "home" | "draw" | "away",
+      };
+    }),
   );
 });

@@ -62,7 +62,11 @@ export function buildConsensus(
   };
   const market = opts.odds ? removeVig(opts.odds) : null;
   const withSignals = applySignals(mixed, opts.signals);
-  const marketWeight = market ? (hasVerifiedTeamData ? 0.5 : 0.78) : 0;
+  // A bookmaker quote is useful context, but letting it contribute 50–78% made
+  // the published pick behave like a shortest-price baseline. Keep the
+  // independent engine/lab ensemble in control and use the market only as a
+  // bounded corroborating signal.
+  const marketWeight = market ? (hasVerifiedTeamData ? 0.18 : 0.12) : 0;
   const limitedPrior = !hasVerifiedTeamData && !market ? { home: 0.44, draw: 0.28, away: 0.28 } : withSignals.p;
   const past = history.slice(-100).map((r) => ({ p: r.final ?? r.engine, result: r.result }));
   // Do not flatten a three-way forecast before there is enough prospective history

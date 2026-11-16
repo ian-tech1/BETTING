@@ -198,7 +198,7 @@ export function applySignals(base: Triple, s: Signals | undefined, maxShift = 0.
   pull(s.elo, 0.12, "Elo rating");
   pull(s.dixonColes, 0.35, "Time-decayed Dixon–Coles fit");
   pull(s.h2h, 0.04, "Head to head");
-  if (s.market) pull(s.market, s.dispersion !== undefined && s.dispersion > 0.08 ? 0.15 : 0.3, "Multi-bookmaker median");
+  if (s.market) pull(s.market, s.dispersion !== undefined && s.dispersion > 0.08 ? 0.08 : 0.12, "Multi-bookmaker median · supporting signal");
   if (s.movement) for (const k of KEYS) out[k] += clamp(s.movement[k] * 0.5, -0.02, 0.02);
   if (s.nudge) for (const k of KEYS) out[k] += s.nudge[k];
   for (const k of KEYS) out[k] = clamp(out[k], base[k] - maxShift, base[k] + maxShift);

@@ -10,6 +10,8 @@ export type BacktestRecord = {
   ai: Triple;
   /** The reconciled Final tip probabilities, when they were recorded. Preferred over a plain engine/AI average. */
   final?: Triple;
+  /** De-vigged bookmaker probabilities captured before kickoff, when available. */
+  market?: Triple;
   tier?: "A" | "B" | "C" | "PASS";
   result: K;
 };
@@ -105,7 +107,7 @@ export type BacktestReport = {
   outcomes: { engine: OutcomeBreakdown; ai: OutcomeBreakdown; primary: OutcomeBreakdown };
   tiers: { tier: "A" | "B" | "C" | "PASS"; card: Scorecard }[];
   /** Naive references the model has to beat to be worth anything. */
-  baselines: { alwaysHome: Scorecard; frequency: Scorecard; uniform: Scorecard };
+  baselines: { alwaysHome: Scorecard; frequency: Scorecard; uniform: Scorecard; lowestOdds: Scorecard | null };
   /** Brier skill vs. the league-frequency baseline: above 0 means better than guessing by base rates. */
   skill: { engine: number; ai: number; blend: number; primary: number };
   /** Accuracy when the two models agreed vs. when they did not. Agreement is only useful if the first is clearly higher. */
@@ -149,6 +151,9 @@ export function runBacktest(records: BacktestRecord[]): BacktestReport {
     alwaysHome: score(records.map((r) => ({ p: { home: 0.98, draw: 0.01, away: 0.01 }, result: r.result }))),
     frequency: score(records.map((r) => ({ p: freq, result: r.result }))),
     uniform: score(records.map((r) => ({ p: { home: 1 / 3, draw: 1 / 3, away: 1 / 3 }, result: r.result }))),
+    lowestOdds: records.some((r) => r.market)
+      ? score(records.filter((r): r is typeof r & { market: Triple } => !!r.market).map((r) => ({ p: r.market, result: r.result })))
+      : null,
   };
   const engine = score(rows.engine);
   const ai = score(rows.ai);

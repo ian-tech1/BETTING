@@ -66,4 +66,15 @@ describe("backtest engine", () => {
     assert.equal(hi.n, 2);
     assert.equal(hi.observed, 0.5);
   });
+
+  it("scores the lowest-verified-odds baseline without fabricating missing prices", () => {
+    const withMarket = runBacktest([
+      { engine: T(0.6, 0.2, 0.2), ai: T(0.6, 0.2, 0.2), market: T(0.2, 0.2, 0.6), result: "away" },
+    ]);
+    const withoutMarket = runBacktest([
+      { engine: T(0.6, 0.2, 0.2), ai: T(0.6, 0.2, 0.2), result: "home" },
+    ]);
+    assert.equal(withMarket.baselines.lowestOdds?.hits, 1);
+    assert.equal(withoutMarket.baselines.lowestOdds, null);
+  });
 });
