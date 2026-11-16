@@ -67,7 +67,10 @@ export type ExpandedFixtureFeed = {
 };
 
 function limitedSide(name: string, form: FormMark[] = [], venueForm: FormMark[] = [], goals?: { scored: number; conceded: number }): Side {
-  return { name, short: name, pos: 0, form, xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [], venueForm, recentGoalsFor: goals?.scored, recentGoalsAgainst: goals?.conceded };
+  const played = goals ? Math.max(form.length, 1) : 0;
+  const xgFor = goals ? Math.max(0.15, goals.scored / played) : 1.35;
+  const xgAgainst = goals ? Math.max(0.15, goals.conceded / played) : 1.35;
+  return { name, short: name, pos: 0, form, xgFor, xgAgainst, gf: goals?.scored ?? 0, ga: goals?.conceded ?? 0, played, out: [], venueForm, recentGoalsFor: goals?.scored, recentGoalsAgainst: goals?.conceded };
 }
 
 function fixtureDateLabel(date: string, kickoffAt?: string | null) {
@@ -390,10 +393,10 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   const api = { fixtures: apiForm.fixtures, unavailable: [...apiBase.unavailable, ...apiForm.unavailable] };
   const existing = existingKeys(now.getUTCFullYear());
   const sourceByFile = new Map<string, ExpandedFixture[]>();
-  const recentByTeam = new Map<string, { date: string; mark: FormMark }[]>();
-  const addRecent = (team: string, date: string, mark: FormMark) => {
+  const recentByTeam = new Map<string, { date: string; mark: FormMark; gf: number; ga: number; venue: "home" | "away" }[]>();
+  const addRecent = (team: string, date: string, mark: FormMark, gf: number, ga: number, venue: "home" | "away") => {
     const rows = recentByTeam.get(norm(team)) ?? [];
-    rows.push({ date, mark });
+    rows.push({ date, mark, gf, ga, venue });
     recentByTeam.set(norm(team), rows);
   };
   const lastFive = (team: string) => (recentByTeam.get(norm(team)) ?? [])
@@ -401,6 +404,16 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     .slice(0, 5)
     .map((row) => row.mark)
     .reverse();
+  const recentSummary = (team: string) => {
+    const rows = (recentByTeam.get(norm(team)) ?? []).sort((a, b) => b.date.localeCompare(a.date));
+    const latest = rows.slice(0, 5);
+    return {
+      form: latest.map((row) => row.mark).reverse(),
+      homeForm: rows.filter((row) => row.venue === "home").slice(0, 5).map((row) => row.mark).reverse(),
+      awayForm: rows.filter((row) => row.venue === "away").slice(0, 5).map((row) => row.mark).reverse(),
+      goals: latest.length ? { scored: latest.reduce((sum, row) => sum + row.gf, 0), conceded: latest.reduce((sum, row) => sum + row.ga, 0) } : undefined,
+    };
+  };
   const unavailable: string[] = [];
   let nextIndex = 0;
 
@@ -424,8 +437,8 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
         for (const row of rows) {
           const score = row.score?.ft;
           if (row.date && score && row.team1?.trim() && row.team2?.trim()) {
-            addRecent(row.team1, row.date, score[0] > score[1] ? "W" : score[0] === score[1] ? "D" : "L");
-            addRecent(row.team2, row.date, score[1] > score[0] ? "W" : score[0] === score[1] ? "D" : "L");
+            addRecent(row.team1, row.date, score[0] > score[1] ? "W" : score[0] === score[1] ? "D" : "L", score[0], score[1], "home");
+            addRecent(row.team2, row.date, score[1] > score[0] ? "W" : score[1] === score[0] ? "D" : "L", score[1], score[0], "away");
           }
           if (
             !row.date ||
@@ -477,7 +490,19 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     })));
   }
 
-  const allFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat();
+  const allFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat().map((fixture) => {
+    const home = recentSummary(fixture.home);
+    const away = recentSummary(fixture.away);
+    return {
+      ...fixture,
+      homeForm: fixture.homeForm?.length ? fixture.homeForm : home.form,
+      awayForm: fixture.awayForm?.length ? fixture.awayForm : away.form,
+      homeVenueForm: fixture.homeVenueForm?.length ? fixture.homeVenueForm : home.homeForm,
+      awayVenueForm: fixture.awayVenueForm?.length ? fixture.awayVenueForm : away.awayForm,
+      homeRecentGoals: fixture.homeRecentGoals ?? home.goals,
+      awayRecentGoals: fixture.awayRecentGoals ?? away.goals,
+    };
+  });
   const merged = new Map<string, ExpandedFixture>();
   for (const fixture of allFixtures) {
     const key = `${fixture.date}:${norm(fixture.home)}:${norm(fixture.away)}`;

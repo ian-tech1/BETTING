@@ -50,6 +50,10 @@ export function buildConsensus(
   const engine = predictionFeeds(home, away);
   const ai = buildAdvancedReport(home, away);
   const history = opts.history ?? [];
+  const hasVerifiedTeamData =
+    Math.min(home.played, away.played) > 0 &&
+    home.form.length > 0 && away.form.length > 0 &&
+    (home.xgFor > 0 || home.gf > 0) && (away.xgFor > 0 || away.gf > 0);
   const weights = accuracyWeights(history);
   const mixed = {
     home: engine.blend.home * weights.engine + ai.ensemble.home * weights.ai,
@@ -58,6 +62,8 @@ export function buildConsensus(
   };
   const market = opts.odds ? removeVig(opts.odds) : null;
   const withSignals = applySignals(mixed, opts.signals);
+  const marketWeight = market ? (hasVerifiedTeamData ? 0.5 : 0.78) : 0;
+  const limitedPrior = !hasVerifiedTeamData && !market ? { home: 0.44, draw: 0.28, away: 0.28 } : withSignals.p;
   const past = history.slice(-100).map((r) => ({ p: r.final ?? r.engine, result: r.result }));
   // Do not flatten a three-way forecast before there is enough prospective history
   // to fit calibration. Temperature > 1 moves mass toward the middle outcome,
@@ -65,7 +71,7 @@ export function buildConsensus(
   const temperature = past.length >= 30 ? fitTemperature(past) : 1;
   let probabilities = calibrate(
     reliabilityAdjust(
-      blendWithMarket(withSignals.p, market, 0.5),
+      blendWithMarket(limitedPrior, market, marketWeight),
       history.slice(-100).map((r) => ({ p: r.final ?? { home: (r.engine.home + r.ai.home) / 2, draw: (r.engine.draw + r.ai.draw) / 2, away: (r.engine.away + r.ai.away) / 2 }, result: r.result })),
     ),
     temperature,
@@ -80,9 +86,6 @@ export function buildConsensus(
   const band = confidenceBand(lam.home, lam.away);
   const pick = argmax(probabilities);
   const agreement = (engine.agree / engine.core + ai.agreementRate) / 2;
-  const hasVerifiedTeamData =
-    Math.min(home.played, away.played) > 0 &&
-    home.xgFor > 0 && home.xgAgainst > 0 && away.xgFor > 0 && away.xgAgainst > 0;
   const freshness: FreshnessReport = opts.signals?.freshness ?? (hasVerifiedTeamData
     ? {
         status: "fresh",

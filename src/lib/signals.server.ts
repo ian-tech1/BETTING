@@ -170,9 +170,8 @@ async function aiNudge(home: string, away: string, base: Triple, facts: string) 
 export async function buildSignals(home: string, away: string, base: Triple, context?: SignalContext): Promise<Signals & { used: string[] }> {
   const used: string[] = [];
   const s: Signals & { used: string[] } = { used, notes: [] };
-  const apiFootballConfigured = !!env("API_FOOTBALL_KEY");
   const [elo, odds] = await Promise.all([
-    apiFootballConfigured ? Promise.resolve(null) : eloRatings().catch(() => null),
+    eloRatings().catch(() => null),
     context ? Promise.resolve(null) : bookOdds(home, away).catch(() => null),
   ]);
   if (elo) {

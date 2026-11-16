@@ -21,8 +21,7 @@ import {
 } from "@/lib/price";
 import { useDesk } from "@/lib/desk-store";
 import { lookupBoardOdds, type BoardOddsComparison } from "@/lib/bookmaker-odds";
-import { buildConsensus } from "@/lib/consensus";
-import { loadHistory } from "@/lib/consensus-history";
+import { useConsensus } from "@/lib/use-consensus";
 
 type OddsSource = "demo" | "betika" | "sportpesa" | "manual";
 
@@ -105,12 +104,11 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   const draw = quoteAt(match, bookId, "draw");
   const away = quoteAt(match, bookId, "away");
   const boardOdds = match.verifiedOdds ?? { home: home.odds, draw: draw.odds, away: away.odds };
-  const final = buildConsensus(match.home, match.away, {
+  const final = useConsensus(match.id, match.home, match.away, {
     odds: match.verifiedOdds,
-    history: loadHistory(),
     league: match.league,
   });
-  const finalNumber = final.pick === "home" ? "1" : final.pick === "draw" ? "2" : "3";
+  const finalNumber = final.pick === "home" ? "1" : final.pick === "draw" ? "X" : "2";
   const show1x2 = (pick: "home" | "draw" | "away", n: number, seed: string) => {
     const price =
       oddsSource === "demo" ? (now === null ? n : tapeOdds(n, seed, bucket)) : liveTriple?.[pick] ?? match.verifiedOdds?.[pick];

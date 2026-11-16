@@ -34,4 +34,5 @@ export const providerStatus = () => ({
   odds: !!env("ODDS_API_KEY"),
   apiFootball: !!env("API_FOOTBALL_KEY"),
   footballData: !!env("FOOTBALL_DATA_KEY"),
+  sportMonks: !!env("SPORTMONKS_API_KEY"),
 });
