@@ -36,7 +36,10 @@ export const getProviderStatus = createServerFn({ method: "GET" }).handler(async
     odds: !!env("ODDS_API_KEY"),
     apiFootball: !!env("API_FOOTBALL_KEY"),
     footballData: !!env("FOOTBALL_DATA_KEY"),
-    ai: !!env("GEMINI_API_KEY"),
+    ai: !!(env("GEMINI_API_KEY") || env("OPENAI_API_KEY") || env("GROK_API_KEY")),
+    gemini: !!env("GEMINI_API_KEY"),
+    openai: !!env("OPENAI_API_KEY"),
+    grok: !!env("GROK_API_KEY"),
   };
 });
 

@@ -167,6 +167,42 @@ async function aiNudge(home: string, away: string, base: Triple, facts: string) 
   }
 }
 
+async function compatibleAiNudge(
+  key: string | undefined,
+  endpoint: string,
+  model: string,
+  home: string,
+  away: string,
+  base: Triple,
+  facts: string,
+) {
+  if (!key) return null;
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 220,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: "Return JSON only: {home:number,draw:number,away:number,note:string}. Numbers are probability changes from -0.04 to 0.04. Use 0 when unsure. Never invent facts." },
+          { role: "user", content: `${home} v ${away}. Base probabilities ${JSON.stringify(base)}. Facts: ${facts}` },
+        ],
+      }),
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    const content = payload.choices?.[0]?.message?.content;
+    if (typeof content !== "string") return null;
+    return boundedNudge(JSON.parse(content.replace(/```json|```/g, "").trim()));
+  } catch {
+    return null;
+  }
+}
+
 export async function buildSignals(home: string, away: string, base: Triple, context?: SignalContext): Promise<Signals & { used: string[] }> {
   const used: string[] = [];
   const s: Signals & { used: string[] } = { used, notes: [] };
@@ -210,10 +246,25 @@ export async function buildSignals(home: string, away: string, base: Triple, con
       }
     } catch { /* provider outage leaves the signal out */ }
   }
-  const ai = await aiNudge(home, away, base, facts || "No injury data available.");
-  if (ai && s.nudge) for (const k of ["home", "draw", "away"] as const) s.nudge[k] += ai[k];
-  else if (ai) s.nudge = { ...ai };
-  if (ai) used.push("Gemini analyst (bounded)");
+  const [gemini, openAi, grok] = await Promise.all([
+    aiNudge(home, away, base, facts || "No injury data available."),
+    compatibleAiNudge(env("OPENAI_API_KEY"), `${env("OPENAI_API_BASE") ?? "https://api.openai.com/v1"}/chat/completions`, env("OPENAI_MODEL") ?? "gpt-4o-mini", home, away, base, facts || "No injury data available."),
+    compatibleAiNudge(env("GROK_API_KEY"), "https://api.x.ai/v1/chat/completions", env("GROK_MODEL") ?? "grok-3-mini", home, away, base, facts || "No injury data available."),
+  ]);
+  const supportive = [
+    ["Gemini analyst (bounded)", gemini],
+    ["OpenAI analyst (bounded)", openAi],
+    ["Grok analyst (bounded)", grok],
+  ] as const;
+  for (const [label, nudge] of supportive) {
+    if (!nudge) continue;
+    s.nudge = {
+      home: (s.nudge?.home ?? 0) + nudge.home,
+      draw: (s.nudge?.draw ?? 0) + nudge.draw,
+      away: (s.nudge?.away ?? 0) + nudge.away,
+    };
+    used.push(label);
+  }
   if (context) {
     const { loadMultiSourceSignals } = await import("./multi-source.server");
     let extra: Signals & { used: string[] } = { used: [], notes: ["Optional provider request failed; no live feature is assumed."] };
