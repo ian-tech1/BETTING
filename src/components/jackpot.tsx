@@ -130,16 +130,10 @@ function baselineFixture(game: Game): PricedMatch {
 }
 
 function suggestedPick(game: Game): Pick | null {
-  const match = modeledFixture(game) ?? (!game.odds ? baselineFixture(game) : undefined);
-  // One reconciled consensus decides the pick, so the auto-pick always equals the Final tip shown.
-  if (match) {
-    const consensus = buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory() });
-    return consensus.pick;
-  }
-  if (game.odds) return topResult(fair(game.odds));
-  // No exact model or verified odds are available: leave the game unselected.
-  // A missing-data fixture must never become an artificial Draw pick.
-  return null;
+  const match = modeledFixture(game) ?? baselineFixture(game);
+  // The persisted auto-pick must use exactly the same reconciled consensus as
+  // the red Final Prediction panel, including verified odds when available.
+  return buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory(), league: match.league }).pick;
 }
 
 function mergeGames(publicGames: Game[], manualRows: ManualJackpotGame[]) {
@@ -291,8 +285,8 @@ export function Jackpot() {
     for (const game of games) {
       const proposed = suggestedPick(game);
       const existing = current[game.id];
-      const priced = modeledFixture(game);
-      const report = priced ? buildAdvancedReport(priced.home, priced.away) : null;
+      const priced = modeledFixture(game) ?? baselineFixture(game);
+      const report = buildAdvancedReport(priced.home, priced.away);
       const market = game.odds ? fair(game.odds) : null;
       const flagged =
         existing && report && market
@@ -860,9 +854,13 @@ function JackpotGameCard({
           <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.insufficientData ? "LOW confidence" : final.tier} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
           <p className="mt-2 text-xs text-muted">Why: {final.label}. The selected result has the highest calculated probability across the three outcomes.</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.pick === pick ? " · FINAL" : ""}</button>)}
+            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} aria-pressed={final.pick === pick} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>
+              <span className="block font-semibold">{mark(pick)} · {Math.round(final.probabilities[pick] * 100)}%</span>
+              <span className="block truncate">{nameOf(game, pick)}</span>
+              <span className="block text-[10px]">{final.pick === pick ? "FINAL SELECTION" : "calculated alternative"}</span>
+            </button>)}
           </div>
-          <p className="mt-2 text-[11px] text-red-100/80">The highlighted result is the single final model selection. LOW confidence means limited verified evidence.</p>
+          <p className="mt-2 text-[11px] text-red-100/80">All three outcomes are calculated independently. Only the highest-probability outcome is selected. LOW confidence means limited verified evidence.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">
             <span>Final margin {Math.round(finalMargin * 100)} pp</span>
             <span>Home form {homeFormSide ? `${formPoints(homeFormSide.form)}/15` : "n/a"}</span>

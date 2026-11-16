@@ -265,6 +265,26 @@ function dirichletForm(home: Side, away: Side): Triple {
   return { home: raw.home / total, draw: raw.draw / total, away: raw.away / total };
 }
 
+function venueSplitModel(home: Side, away: Side): Triple {
+  const homeForm = home.venueForm?.length ? recentForm(home.venueForm) : recentForm(home.form);
+  const awayForm = away.venueForm?.length ? recentForm(away.venueForm) : recentForm(away.form);
+  const gap = clamp(homeForm - awayForm, -1, 1);
+  return scoreTriple(clamp(1.35 + gap * 0.7 + 0.12, 0.35, 3.3), clamp(1.35 - gap * 0.7, 0.25, 3.1), true);
+}
+
+function attackDefenceBalance(home: Side, away: Side): Triple {
+  const homeRate = clamp((shrinkRate(home.xgFor, home.played) + shrinkRate(away.xgAgainst, away.played)) / 2, 0.35, 3.3);
+  const awayRate = clamp((shrinkRate(away.xgFor, away.played) + shrinkRate(home.xgAgainst, home.played)) / 2, 0.25, 3.1);
+  return scoreTriple(homeRate, awayRate, false);
+}
+
+function volatilityModel(home: Side, away: Side): Triple {
+  const volatility = clamp(((formPointsVolatility(home.form) ?? 0.9) + (formPointsVolatility(away.form) ?? 0.9)) / 2, 0, 1.5);
+  const homeRate = clamp(1.35 + (recentForm(home.form) - 0.5) * 0.8 + volatility * 0.08, 0.35, 3.3);
+  const awayRate = clamp(1.35 + (recentForm(away.form) - 0.5) * 0.8 + volatility * 0.08, 0.25, 3.1);
+  return scoreTriple(homeRate, awayRate, true);
+}
+
 function buildTools(
   home: Side,
   away: Side,
@@ -590,6 +610,24 @@ export function buildAdvancedReport(home: Side, away: Side): AdvancedReport {
       method:
         "Recent W/D/L frequencies use a +1 prior for each result before mapping home wins, draws, and away wins.",
       probabilities: dirichletForm(home, away),
+    },
+    {
+      id: "venue-split",
+      name: "Home/away venue-form model",
+      method: "Uses venue-specific recent form when verified; falls back to overall form when unavailable.",
+      probabilities: venueSplitModel(home, away),
+    },
+    {
+      id: "attack-defence-balance",
+      name: "Attack/defence balance",
+      method: "Matches each team's scoring strength against the opponent's conceded xG without copying bookmaker odds.",
+      probabilities: attackDefenceBalance(home, away),
+    },
+    {
+      id: "form-volatility",
+      name: "Form-volatility model",
+      method: "Adjusts the score distribution for observed W/D/L points volatility.",
+      probabilities: volatilityModel(home, away),
     },
     {
       id: "xg-only-neutral",
