@@ -108,6 +108,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
     history: loadHistory(),
     league: match.league,
   });
+  const finalNumber = final.pick === "home" ? "1" : final.pick === "draw" ? "2" : "3";
   const show1x2 = (pick: "home" | "draw" | "away", n: number, seed: string) => {
     const price =
       oddsSource === "demo" ? (now === null ? n : tapeOdds(n, seed, bucket)) : liveTriple?.[pick];
@@ -223,10 +224,11 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-signal">AI recommendation</p>
-            <p className="mt-1 text-lg font-semibold">FINAL AI PREDICTION: {final.code} · {selectionName(match, final.pick)}</p>
+            <p className="mt-1 text-lg font-semibold">FINAL AI PREDICTION: {finalNumber} · {selectionName(match, final.pick)}</p>
           </div>
           <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% probability · {final.insufficientData ? "LOW" : final.tier} confidence<br />Estimated score: {match.home.played > 0 && match.away.played > 0 ? match.score : "Baseline unavailable"}</p>
         </div>
+        <p className="mt-2 text-xs text-muted">Why: {final.label}. The final outcome is the highest of the independently calculated Home, Draw and Away probabilities.</p>
         <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px] sm:grid-cols-4">
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Agreement</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Confidence</p><p className="mt-1 font-semibold">{Math.round(final.band.stability * 100)}%</p></div>

@@ -858,12 +858,13 @@ function JackpotGameCard({
       {final ? (
         <section className="mt-3 rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" aria-label="Jackpot unified final prediction">
           <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {mark(final.pick)} · {nameOf(game, final.pick)}</p>
+          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {final.pick === "home" ? "1" : final.pick === "draw" ? "2" : "3"} · {nameOf(game, final.pick)}</p>
           <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.insufficientData ? "LOW confidence" : final.tier} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
+          <p className="mt-2 text-xs text-muted">Why: {final.label}. The selected result has the highest calculated probability across the three outcomes.</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
             {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.pick === pick ? " · FINAL" : ""}</button>)}
           </div>
-          <p className="mt-2 text-[11px] text-red-100/80">Select the highlighted FINAL result for the Jackpot card. PASS is a warning, not a guarantee.</p>
+          <p className="mt-2 text-[11px] text-red-100/80">The highlighted result is the single final model selection. LOW confidence means limited verified evidence.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">
             <span>Final margin {Math.round(finalMargin * 100)} pp</span>
             <span>Home form {homeFormSide ? `${formPoints(homeFormSide.form)}/15` : "n/a"}</span>
