@@ -19,10 +19,22 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
 
   const active = league === "ALL" ? "ALL" : league;
   const selectedCompetition = feed?.competitions.find((item) => item.code === active);
+  const dateOptions = feed
+    ? Array.from({ length: 7 }, (_, index) => {
+        const date = new Date(`${feed.today}T12:00:00Z`);
+        date.setUTCDate(date.getUTCDate() + index);
+        const iso = date.toISOString().slice(0, 10);
+        return {
+          iso,
+          label: index === 0 ? "Today" : index === 1 ? "Tomorrow" : date.toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" }),
+        };
+      })
+    : [];
+  const explicitDateFilter = selectedDate !== "ALL" || selectedMonth !== "ALL";
   const rows = (feed?.fixtures ?? [])
     .filter((fixture) => {
-      if (feed && window === "today-tomorrow" && fixture.date !== feed.today && fixture.date !== feed.tomorrow) return false;
-      if (feed && window === "future" && fixture.date <= feed.tomorrow) return false;
+      if (!explicitDateFilter && feed && window === "today-tomorrow" && fixture.date !== feed.today && fixture.date !== feed.tomorrow) return false;
+      if (!explicitDateFilter && feed && window === "future" && fixture.date <= feed.tomorrow) return false;
       if (active !== "ALL" && fixture.code !== active) return false;
       if (selectedDate !== "ALL" && fixture.date !== selectedDate) return false;
       if (selectedMonth !== "ALL" && !fixture.date.startsWith(selectedMonth)) return false;
@@ -99,8 +111,11 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
             <div className="flex flex-wrap items-center gap-2" aria-label="Game date selector">
               <span className="text-xs font-medium text-fg">Browse games:</span>
               <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">{window === "today-tomorrow" ? "Today + tomorrow" : "All future"}</button>
-              <button type="button" onClick={() => { setSelectedDate(new Date().toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Today</button>
-              <button type="button" onClick={() => { const date = new Date(); date.setUTCDate(date.getUTCDate() + 1); setSelectedDate(date.toISOString().slice(0, 10)); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">Tomorrow</button>
+              {dateOptions.map((option) => (
+                <button key={option.iso} type="button" aria-pressed={selectedDate === option.iso} onClick={() => { setSelectedDate(option.iso); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className={`h-9 shrink-0 rounded-full border px-3 text-xs ${selectedDate === option.iso ? "border-signal bg-signal text-ink" : "border-line"}`}>
+                  {option.label} <span className="ml-1 opacity-70">{option.iso.slice(5)}</span>
+                </button>
+              ))}
               <label className="flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs text-muted">Date <input type="date" value={selectedDate === "ALL" ? "" : selectedDate} min={feed.from} max={feed.through} onChange={(event) => { setSelectedDate(event.target.value || "ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="bg-transparent text-fg outline-none" /></label>
               <label className="flex h-9 items-center gap-2 rounded-full border border-line px-3 text-xs text-muted">Month <input type="month" value={selectedMonth === "ALL" ? "" : selectedMonth} onChange={(event) => { setSelectedMonth(event.target.value || "ALL"); setSelectedDate("ALL"); setVisible(PAGE_SIZE); }} className="bg-transparent text-fg outline-none" /></label>
             </div>

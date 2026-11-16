@@ -181,11 +181,11 @@ export function MatchCard({ match }: { match: PricedMatch }) {
 
       <div>
         <p className="font-medium">{match.home.name}</p>
-        {match.home.form.length ? <FormPills form={match.home.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
-        <p className="mt-1 text-[11px] text-muted">Home form: {match.home.venueForm?.length ? match.home.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.home.recentGoalsFor !== undefined ? `${match.home.recentGoalsFor} scored, ${match.home.recentGoalsAgainst} conceded` : "unavailable"}</p>
+        <FormPills form={match.home.form} />
+        <p className="mt-1 text-[11px] text-muted">Last five verified results · {match.home.form.length}/5 available · Home form: {match.home.venueForm?.length ? match.home.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.home.recentGoalsFor !== undefined ? `${match.home.recentGoalsFor} scored, ${match.home.recentGoalsAgainst} conceded` : "unavailable"}</p>
         <p className="mt-2 font-medium">{match.away.name}</p>
-        {match.away.form.length ? <FormPills form={match.away.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
-        <p className="mt-1 text-[11px] text-muted">Away form: {match.away.venueForm?.length ? match.away.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.away.recentGoalsFor !== undefined ? `${match.away.recentGoalsFor} scored, ${match.away.recentGoalsAgainst} conceded` : "unavailable"}</p>
+        <FormPills form={match.away.form} />
+        <p className="mt-1 text-[11px] text-muted">Last five verified results · {match.away.form.length}/5 available · Away form: {match.away.venueForm?.length ? match.away.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.away.recentGoalsFor !== undefined ? `${match.away.recentGoalsFor} scored, ${match.away.recentGoalsAgainst} conceded` : "unavailable"}</p>
         <p className="mt-2 text-sm text-muted">
           {match.home.form.length && match.away.form.length
             ? `Last five count more than the season. ${match.home.short} ${points(match.home.form)} pts, ${match.away.short} ${points(match.away.form)} pts.`
