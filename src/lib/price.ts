@@ -90,6 +90,8 @@ export type PricedMatch = RawMatch & {
   goalDist: { goals: string; pct: number }[];
   read: string;
   extras: { corners: number; homeCorners: number; yellows: number };
+  verifiedOdds?: { home: number; draw: number; away: number };
+  verifiedOddsSource?: string;
 };
 
 const MAX_GOALS = 8;

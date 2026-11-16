@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { KICKOFF_ISO } from "@/data/kickoffs";
 import { MATCHES, priceMatch, type PricedMatch } from "@/lib/price";
-import type { LeagueCode, RawMatch, Side } from "@/data/weekend";
+import type { FormMark, LeagueCode, RawMatch, Side } from "@/data/weekend";
 import { env } from "@/lib/env.server";
 import { parseBetikaKickoff } from "@/lib/jackpot-utils";
 
@@ -39,6 +39,10 @@ export type ExpandedFixture = {
   sourceKind?: "api-football" | "odds-api" | "betika-public" | "openfootball";
   kickoffAt?: string | null;
   status?: string | null;
+  verifiedOdds?: { home: number; draw: number; away: number };
+  oddsSource?: string;
+  homeForm?: FormMark[];
+  awayForm?: FormMark[];
 };
 
 export type ExpandedFixtureFeed = {
@@ -55,8 +59,8 @@ export type ExpandedFixtureFeed = {
   liveProvider: boolean;
 };
 
-function limitedSide(name: string): Side {
-  return { name, short: name, pos: 0, form: [], xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [] };
+function limitedSide(name: string, form: FormMark[] = []): Side {
+  return { name, short: name, pos: 0, form, xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [] };
 }
 
 function fixtureDateLabel(date: string, kickoffAt?: string | null) {
@@ -76,10 +80,11 @@ export function fixtureAsPricedMatch(fixture: ExpandedFixture): PricedMatch {
     dateLabel: fixtureDateLabel(fixture.date, fixture.kickoffAt),
     time: fixture.kickoffAt ? kickoff.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) : "—",
     venue: "Unavailable",
-    home: limitedSide(fixture.home),
-    away: limitedSide(fixture.away),
+    home: limitedSide(fixture.home, fixture.homeForm),
+    away: limitedSide(fixture.away, fixture.awayForm),
   };
-  return priceMatch(raw);
+  const priced = priceMatch(raw);
+  return fixture.verifiedOdds ? { ...priced, verifiedOdds: fixture.verifiedOdds, verifiedOddsSource: fixture.oddsSource } : priced;
 }
 
 let cache: { at: number; feed: ExpandedFixtureFeed } | undefined;
@@ -158,6 +163,9 @@ type BetikaScheduleRow = {
   competition_name?: string;
   is_esport?: boolean;
   is_srl?: boolean;
+  home_odd?: string;
+  neutral_odd?: string;
+  away_odd?: string;
 };
 
 async function loadBetikaPublicFixtures(from: string, through: string) {
@@ -183,6 +191,8 @@ async function loadBetikaPublicFixtures(from: string, through: string) {
         const date = kickoffAt.slice(0, 10);
         if (kickoffMs <= Date.now()) continue;
         if (date < from || date > through) continue;
+        const odds = { home: Number(row.home_odd), draw: Number(row.neutral_odd), away: Number(row.away_odd) };
+        const verifiedOdds = Object.values(odds).every((odd) => Number.isFinite(odd) && odd > 1.01 && odd <= 100) ? odds : undefined;
         const key = `${date}:${row.home_team.trim().toLowerCase()}:${row.away_team.trim().toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -198,6 +208,8 @@ async function loadBetikaPublicFixtures(from: string, through: string) {
           sourceKind: "betika-public",
           kickoffAt,
           status: null,
+          verifiedOdds,
+          oddsSource: verifiedOdds ? "Betika public 1X2" : undefined,
         });
       }
       if (rows.length < 100) break;
@@ -299,6 +311,17 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   ]);
   const existing = existingKeys(now.getUTCFullYear());
   const sourceByFile = new Map<string, ExpandedFixture[]>();
+  const recentByTeam = new Map<string, { date: string; mark: FormMark }[]>();
+  const addRecent = (team: string, date: string, mark: FormMark) => {
+    const rows = recentByTeam.get(norm(team)) ?? [];
+    rows.push({ date, mark });
+    recentByTeam.set(norm(team), rows);
+  };
+  const lastFive = (team: string) => (recentByTeam.get(norm(team)) ?? [])
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 5)
+    .map((row) => row.mark)
+    .reverse();
   const unavailable: string[] = [];
   let nextIndex = 0;
 
@@ -320,6 +343,11 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
         const rows = Array.isArray(data.matches) ? data.matches : [];
         const fixtures: ExpandedFixture[] = [];
         for (const row of rows) {
+          const score = row.score?.ft;
+          if (row.date && score && row.team1?.trim() && row.team2?.trim()) {
+            addRecent(row.team1, row.date, score[0] > score[1] ? "W" : score[0] === score[1] ? "D" : "L");
+            addRecent(row.team2, row.date, score[1] > score[0] ? "W" : score[0] === score[1] ? "D" : "L");
+          }
           if (
             !row.date ||
             row.date < from ||
@@ -351,6 +379,8 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
             sourceKind: "openfootball",
             kickoffAt: null,
             status: null,
+            homeForm: lastFive(row.team1),
+            awayForm: lastFive(row.team2),
           });
         }
         sourceByFile.set(competition.file, fixtures);
@@ -360,15 +390,35 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     }
   };
   await Promise.all(Array.from({ length: 4 }, () => worker()));
+  for (const [file, rows] of sourceByFile) {
+    sourceByFile.set(file, rows.map((fixture) => ({
+      ...fixture,
+      homeForm: lastFive(fixture.home),
+      awayForm: lastFive(fixture.away),
+    })));
+  }
 
   const allFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat();
-  const seen = new Set<string>();
-  const fixtures = allFixtures.filter((fixture) => {
+  const merged = new Map<string, ExpandedFixture>();
+  for (const fixture of allFixtures) {
     const key = `${fixture.date}:${norm(fixture.home)}:${norm(fixture.away)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).sort((a, b) => {
+    const previous = merged.get(key);
+    if (!previous) {
+      merged.set(key, fixture);
+      continue;
+    }
+    merged.set(key, {
+      ...previous,
+      ...fixture,
+      id: previous.id,
+      sourceKind: previous.sourceKind === "betika-public" || fixture.sourceKind === "betika-public" ? "betika-public" : previous.sourceKind,
+      verifiedOdds: fixture.verifiedOdds ?? previous.verifiedOdds,
+      oddsSource: fixture.oddsSource ?? previous.oddsSource,
+      homeForm: (fixture.homeForm?.length ?? 0) >= (previous.homeForm?.length ?? 0) ? fixture.homeForm : previous.homeForm,
+      awayForm: (fixture.awayForm?.length ?? 0) >= (previous.awayForm?.length ?? 0) ? fixture.awayForm : previous.awayForm,
+    });
+  }
+  const fixtures = [...merged.values()].sort((a, b) => {
     const dateOrder = a.date.localeCompare(b.date);
     return dateOrder || a.competition.localeCompare(b.competition) || a.home.localeCompare(b.home);
   });

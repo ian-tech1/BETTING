@@ -80,7 +80,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           ? manualTriple
           : undefined;
   const liveCurrent =
-    market === "home" || market === "draw" || market === "away" ? liveTriple?.[market] : undefined;
+    market === "home" || market === "draw" || market === "away" ? liveTriple?.[market] ?? match.verifiedOdds?.[market] : undefined;
   const currentPrice =
     oddsSource === "demo"
       ? now === null
@@ -90,6 +90,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   const isDemo = oddsSource === "demo";
   const shown = (isDemo ? (typed ?? currentPrice) : currentPrice) ?? Number.NaN;
   const selectedSourceName =
+    match.verifiedOddsSource ??
     oddsSource === "betika"
       ? "Betika public quote"
       : oddsSource === "sportpesa"
@@ -103,15 +104,16 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   const home = quoteAt(match, bookId, "home");
   const draw = quoteAt(match, bookId, "draw");
   const away = quoteAt(match, bookId, "away");
+  const boardOdds = match.verifiedOdds ?? { home: home.odds, draw: draw.odds, away: away.odds };
   const final = buildConsensus(match.home, match.away, {
-    odds: { home: home.odds, draw: draw.odds, away: away.odds },
+    odds: match.verifiedOdds,
     history: loadHistory(),
     league: match.league,
   });
   const finalNumber = final.pick === "home" ? "1" : final.pick === "draw" ? "2" : "3";
   const show1x2 = (pick: "home" | "draw" | "away", n: number, seed: string) => {
     const price =
-      oddsSource === "demo" ? (now === null ? n : tapeOdds(n, seed, bucket)) : liveTriple?.[pick];
+      oddsSource === "demo" ? (now === null ? n : tapeOdds(n, seed, bucket)) : liveTriple?.[pick] ?? match.verifiedOdds?.[pick];
     return price ? formatOdds(price, oddsFormat) : "—";
   };
   const edgeForStake: Edge = {
@@ -150,7 +152,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       return p;
     }).reduce((a, b) => a + b, 0);
   const dnb = (side: number, other: number) => 1 / Math.max(0.05, side / (side + other));
-  const marketOverround = (1 / home.odds + 1 / draw.odds + 1 / away.odds) * 100;
+  const marketOverround = (1 / boardOdds.home + 1 / boardOdds.draw + 1 / boardOdds.away) * 100;
   const accuracyChecks = [
     ["Form", `${points(match.home.form)}–${points(match.away.form)}`],
     ["xG gap", `${(match.lambdaHome - match.lambdaAway).toFixed(2)}`],
