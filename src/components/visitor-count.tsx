@@ -38,7 +38,7 @@ export function VisitorCount() {
   if (!count) return null;
   return (
     <div className="rounded-full border border-line bg-surface px-3 py-2 text-[11px] text-muted" title="Anonymous estimate based on visitors active in the last two minutes">
-      <span className="text-signal">●</span> {count.active} online · {count.total} unique browsers
+      <span className="text-signal">●</span> Visitors: {count.active} online · {count.total} total
     </div>
   );
 }

@@ -200,6 +200,7 @@ function Splash({ onEnter }: { onEnter: () => void }) {
         <span className="mt-3 block">PREDICTIONS</span>
       </h1>
       <p className="max-w-sm text-muted">Football. Estimates, not certainties.</p>
+      <VisitorCount />
       <button
         type="button"
         onClick={onEnter}
