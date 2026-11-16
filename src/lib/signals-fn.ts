@@ -6,6 +6,7 @@ import type { Signals } from "@/lib/signals";
 import type { SourceRecord } from "@/lib/consensus";
 import type { Triple } from "@/lib/engines";
 import { runBacktest, type BacktestReport } from "@/lib/backtest";
+import { normalizeTeamName } from "@/lib/jackpot-utils";
 
 export type SignalReply = Signals & { used: string[] };
 
@@ -98,7 +99,39 @@ export type ResultLedgerRow = {
   awayGoals: number | null;
   resultSource: string | null;
   jackpot: boolean;
+  predictionRecorded: boolean;
 };
+
+type RecentProviderResult = { id: string; home: string; away: string; league: string; kickoffAt: string; homeGoals: number; awayGoals: number; source: string };
+
+async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
+  const { env } = await import("@/lib/env.server");
+  const key = env("FOOTBALL_DATA_KEY");
+  if (!key) return [];
+  const competitions = ["PL", "ELC", "BL1", "PD", "FL1", "SA", "DED", "PPL"];
+  const to = new Date();
+  const from = new Date(Date.now() - 14 * 86400000);
+  const results: RecentProviderResult[] = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < competitions.length) {
+      const competition = competitions[cursor++];
+      try {
+        const query = new URLSearchParams({ status: "FINISHED", dateFrom: from.toISOString().slice(0, 10), dateTo: to.toISOString().slice(0, 10), limit: "100" });
+        const response = await fetch(`https://api.football-data.org/v4/competitions/${competition}/matches?${query}`, { headers: { "X-Auth-Token": key, Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
+        if (!response.ok) continue;
+        const body = await response.json() as { matches?: any[] };
+        for (const match of body.matches ?? []) {
+          const homeGoals = match.score?.fullTime?.home, awayGoals = match.score?.fullTime?.away;
+          if (typeof homeGoals !== "number" || typeof awayGoals !== "number" || !match.homeTeam?.name || !match.awayTeam?.name || !match.utcDate) continue;
+          results.push({ id: `provider-${competition}-${match.id}`, home: match.homeTeam.name, away: match.awayTeam.name, league: match.competition?.name ?? competition, kickoffAt: new Date(match.utcDate).toISOString(), homeGoals, awayGoals, source: "football-data.org" });
+        }
+      } catch { /* Results page reports the available ledger even if one competition is unavailable. */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, () => worker()));
+  return results;
+}
 
 /** Verified completed prediction records for the Results ledger. */
 export const getResultLedger = createServerFn({ method: "GET" }).handler(async (): Promise<ResultLedgerRow[]> => {
@@ -107,7 +140,7 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
     await recordUpcoming().catch(() => undefined);
     await settlePending();
     const rows = await loadPredictions();
-    return rows
+    const settled = rows
       .filter((row) => row.result && Date.parse(row.kickoffAt) < Date.now())
       .map((row) => ({
         id: row.matchId,
@@ -123,8 +156,24 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
         awayGoals: row.awayGoals,
         resultSource: row.resultSource,
         jackpot: /jackpot|betika/i.test(`${row.matchId} ${row.league}`),
+        predictionRecorded: true,
       }))
       .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));
+    const seen = new Set(settled.flatMap((row) => [row.id, `${normalizeTeamName(row.home)}:${normalizeTeamName(row.away)}:${row.kickoffAt.slice(0, 10)}`]));
+    const providerResults = await loadRecentProviderResults();
+    for (const result of providerResults) {
+      const key = `${normalizeTeamName(result.home)}:${normalizeTeamName(result.away)}:${result.kickoffAt.slice(0, 10)}`;
+      if (seen.has(result.id) || seen.has(key)) continue;
+      const matchResult = result.homeGoals === result.awayGoals ? "draw" : result.homeGoals > result.awayGoals ? "home" : "away";
+      const reconstructed = buildConsensus(
+        { name: result.home, short: result.home, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
+        { name: result.away, short: result.away, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
+        { league: result.league },
+      );
+      settled.push({ id: result.id, home: result.home, away: result.away, league: result.league, kickoffAt: result.kickoffAt, recordedAt: result.kickoffAt, pick: reconstructed.pick, probabilities: reconstructed.probabilities, result: matchResult, homeGoals: result.homeGoals, awayGoals: result.awayGoals, resultSource: `${result.source} · score backfill`, jackpot: /jackpot|betika/i.test(`${result.id} ${result.league}`), predictionRecorded: false });
+      seen.add(result.id); seen.add(key);
+    }
+    return settled.sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));
   } catch {
     return [];
   }

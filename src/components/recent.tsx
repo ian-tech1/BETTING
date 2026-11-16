@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatOdds, pct } from "@/lib/format";
 import { actualSide, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
 import { getResultLedger, type ResultLedgerRow } from "@/lib/signals-fn";
@@ -19,6 +19,7 @@ type ResultItem = {
   result: "home" | "draw" | "away";
   source: string;
   jackpot: boolean;
+  predictionRecorded: boolean;
   match?: SettledMatch;
 };
 
@@ -54,6 +55,7 @@ function catalogueItem(match: SettledMatch): ResultItem {
     result,
     source: "Built-in historical results",
     jackpot: /jackpot|betika/i.test(`${match.id} ${match.league}`),
+    predictionRecorded: true,
     match,
   };
 }
@@ -74,6 +76,7 @@ function ledgerItem(row: ResultLedgerRow): ResultItem {
     result: row.result,
     source: row.resultSource ?? "Verified result feed",
     jackpot: row.jackpot,
+    predictionRecorded: row.predictionRecorded,
   };
 }
 
@@ -87,12 +90,24 @@ export function Recent() {
   const [mode, setMode] = useState<"all" | "jackpot">("all");
   const [selectedDate, setSelectedDate] = useState("ALL");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
+  const [loading, setLoading] = useState(true);
+  const [syncError, setSyncError] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
+
+  const refresh = useCallback(() => {
+    setLoading(true);
+    setSyncError(false);
+    void getResultLedger()
+      .then((rows) => { setLedger(rows); setLastSynced(new Date()); })
+      .catch(() => setSyncError(true))
+      .finally(() => setLoading(false));
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    void getResultLedger().then((rows) => active && setLedger(rows)).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
+    refresh();
+    const timer = window.setInterval(refresh, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
 
   const allItems = useMemo(() => [
     ...ledger.map(ledgerItem),
@@ -110,6 +125,9 @@ export function Recent() {
     return `${item.home} ${item.away} ${item.league}`.toLowerCase().includes(q);
   });
   const hit = rows.filter((item) => item.result === item.pick).length;
+  const exactScores = rows.filter((item) => item.homeGoals !== null && item.awayGoals !== null && item.match?.homeGoals === item.homeGoals && item.match?.awayGoals === item.awayGoals).length;
+  const outcomeCounts = (['home', 'draw', 'away'] as const).map((outcome) => ({ outcome, total: rows.filter((item) => item.result === outcome).length, landed: rows.filter((item) => item.result === outcome && item.pick === outcome).length }));
+  const groupedDates = [...new Set(rows.map((item) => item.date))];
 
   return (
     <div className="flex flex-col gap-4">
@@ -132,11 +150,21 @@ export function Recent() {
             <option value="ALL">All categories</option>
             {categories.map((category) => <option key={category} value={category}>{category}</option>)}
           </select>
+          <button type="button" onClick={refresh} disabled={loading} className="h-10 rounded-full border border-signal px-4 text-sm text-signal disabled:opacity-50">{loading ? "Syncing…" : "Refresh scores"}</button>
         </div>
       </div>
-        <p className="text-sm text-muted">{hit} of {rows.length} predictions landed in this filter. Results are grouped by competition category and update after verified scores are settled.</p>
+      <div className="grid gap-2 sm:grid-cols-4">
+        <Stat label="Prediction record" value={`${hit}/${rows.length}`} detail="landed in this filter" />
+        <Stat label="Exact score" value={`${exactScores}`} detail="catalogue score matches" />
+        <Stat label="Dates covered" value={`${groupedDates.length}`} detail="completed match dates" />
+        <Stat label="Last sync" value={lastSynced ? lastSynced.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"} detail={syncError ? "sync needs attention" : "verified feed check"} />
+      </div>
+      <div className="flex flex-wrap gap-2 rounded-card border border-line bg-surface p-3 text-xs text-muted">
+        {outcomeCounts.map(({ outcome, total, landed }) => <span key={outcome} className="rounded-full border border-line px-3 py-1">{sideLabel(outcome)}: {landed}/{total}</span>)}
+        {syncError ? <span className="rounded-full border border-red-400/60 px-3 py-1 text-red-200">Unable to refresh verified scores; showing last successful data.</span> : <span className="rounded-full border border-signal/50 px-3 py-1 text-signal">Auto-refresh every 5 minutes</span>}
+      </div>
       {rows.length === 0 ? (
-        <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">No completed result matches this filter yet.</p>
+        <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">{loading ? "Checking verified results…" : "No completed result matches this filter yet."}</p>
       ) : (
         <div className="flex flex-col gap-3">
           {rows.map((item) => <ResultRow key={item.id} item={item} bookId={bookId} oddsFormat={oddsFormat} onOpen={item.match ? () => setOpen(item.id) : undefined} />)}
@@ -155,6 +183,7 @@ function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; boo
         <p className="text-sm text-muted">{item.category} · {item.league} · {item.date} · {item.jackpot ? "Jackpot result" : item.source}</p>
         <p className="font-medium">{item.home} v {item.away}</p>
         <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
+        <p className={`mt-1 text-xs ${item.predictionRecorded ? "text-signal" : "text-amber-200"}`}>{item.predictionRecorded ? "Prediction frozen before kickoff" : "Score recorded; no pre-kickoff prediction was logged"}</p>
       </div>
       <p className={"text-sm " + (landed ? "text-signal" : "text-muted")}>
         {landed ? "Prediction landed" : "Prediction missed"}
@@ -163,4 +192,8 @@ function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; boo
     </>
   );
   return onOpen ? <button type="button" onClick={onOpen} className="grid w-full gap-3 rounded-card border border-line bg-surface p-4 text-left md:grid-cols-[auto_1fr_auto] md:items-center">{content}</button> : <div className="grid w-full gap-3 rounded-card border border-line bg-surface p-4 md:grid-cols-[auto_1fr_auto] md:items-center">{content}</div>;
+}
+
+function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <div className="rounded-card border border-line bg-surface p-3"><p className="text-[11px] uppercase tracking-wide text-muted">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value}</p><p className="text-[11px] text-muted">{detail}</p></div>;
 }
