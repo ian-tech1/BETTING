@@ -124,6 +124,38 @@ function seasonFor(date: Date) {
   return `${start}-${String(start + 1).slice(-2)}`;
 }
 
+type FootballDataHistoryRow = {
+  utcDate?: string;
+  status?: string;
+  homeTeam?: { name?: string };
+  awayTeam?: { name?: string };
+  score?: { fullTime?: { home?: number | null; away?: number | null } };
+};
+
+async function loadFootballDataHistory() {
+  const key = env("FOOTBALL_DATA_KEY");
+  if (!key) return { rows: [] as FootballDataHistoryRow[], unavailable: [] as string[] };
+  const competitions = ["PL", "ELC", "BL1", "PD", "FL1", "SA", "DED", "PPL"];
+  const rows: FootballDataHistoryRow[] = [];
+  const unavailable: string[] = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < competitions.length) {
+      const competition = competitions[cursor++];
+      try {
+        const url = new URL(`https://api.football-data.org/v4/competitions/${competition}/matches`);
+        url.search = new URLSearchParams({ status: "FINISHED", limit: "100" }).toString();
+        const response = await fetch(url, { headers: { "X-Auth-Token": key, Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
+        if (!response.ok) { unavailable.push(`football-data.org ${competition}: HTTP ${response.status}`); continue; }
+        const body = (await response.json()) as { matches?: FootballDataHistoryRow[] };
+        rows.push(...(body.matches ?? []));
+      } catch { unavailable.push(`football-data.org ${competition}: source could not be reached`); }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, () => worker()));
+  return { rows, unavailable };
+}
+
 async function loadApiFootballFixtures(from: string, through: string) {
   const key = env("API_FOOTBALL_KEY");
   if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: [] as string[] };
@@ -319,13 +351,24 @@ async function loadOddsApiFixtures(from: string, through: string) {
         const query = new URLSearchParams({ apiKey: key, regions: "eu,uk", markets: "h2h", oddsFormat: "decimal" });
         const response = await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/odds/?${query}`, { signal: AbortSignal.timeout(9000) });
         if (!response.ok) { unavailable.push(`The Odds API ${sport}: HTTP ${response.status}`); continue; }
-        const rows = (await response.json()) as Array<{ id?: string; sport_title?: string; commence_time?: string; home_team?: string; away_team?: string }>;
+        const rows = (await response.json()) as Array<{ id?: string; sport_title?: string; commence_time?: string; home_team?: string; away_team?: string; bookmakers?: Array<{ title?: string; last_update?: string; markets?: Array<{ key?: string; outcomes?: Array<{ name?: string; price?: number }> }> }> }>;
         for (const row of rows) {
           if (!row.id || !row.commence_time || !row.home_team || !row.away_team) continue;
           const date = row.commence_time.slice(0, 10);
           if (Date.parse(row.commence_time) <= Date.now()) continue;
           if (date < from || date > through) continue;
-          fixtures.push({ id: `odds-${row.id}`, code: `ODDS-${sport.replace(/^soccer_/, "")}`, competition: row.sport_title || sport.replace(/^soccer_/, ""), date, home: row.home_team, away: row.away_team, round: null, sourceUrl: "https://the-odds-api.com/", sourceKind: "odds-api", kickoffAt: row.commence_time, status: null });
+          const bookmaker = (row.bookmakers ?? []).find((candidate) => {
+            const market = candidate.markets?.find((item) => item.key === "h2h");
+            const names = new Set((market?.outcomes ?? []).map((outcome) => outcome.name));
+            return names.has(row.home_team) && names.has(row.away_team) && names.has("Draw");
+          });
+          const market = bookmaker?.markets?.find((item) => item.key === "h2h");
+          const price = (name: string) => market?.outcomes?.find((outcome) => outcome.name === name)?.price;
+          const values = { home: price(row.home_team), draw: price("Draw"), away: price(row.away_team) };
+          const verifiedOdds = Object.values(values).every((value) => typeof value === "number" && Number.isFinite(value) && value > 1.01 && value <= 100)
+            ? values as { home: number; draw: number; away: number }
+            : undefined;
+          fixtures.push({ id: `odds-${row.id}`, code: `ODDS-${sport.replace(/^soccer_/, "")}`, competition: row.sport_title || sport.replace(/^soccer_/, ""), date, home: row.home_team, away: row.away_team, round: null, sourceUrl: "https://the-odds-api.com/", sourceKind: "odds-api", kickoffAt: row.commence_time, status: null, verifiedOdds, oddsSource: verifiedOdds ? `The Odds API · ${bookmaker?.title ?? "bookmaker"}` : undefined, oddsCheckedAt: verifiedOdds ? bookmaker?.last_update ?? new Date().toISOString() : undefined });
         }
       } catch { unavailable.push(`The Odds API ${sport}: source could not be reached`); }
     }
@@ -389,6 +432,7 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     loadOddsApiFixtures(from, tomorrow),
     loadBetikaPublicFixtures(from, through),
   ]);
+  const footballData = await loadFootballDataHistory();
   const apiForm = await enrichApiFootballForm(apiBase.fixtures);
   const api = { fixtures: apiForm.fixtures, unavailable: [...apiBase.unavailable, ...apiForm.unavailable] };
   const existing = existingKeys(now.getUTCFullYear());
@@ -414,6 +458,15 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
       goals: latest.length ? { scored: latest.reduce((sum, row) => sum + row.gf, 0), conceded: latest.reduce((sum, row) => sum + row.ga, 0) } : undefined,
     };
   };
+  for (const row of footballData.rows) {
+    const home = row.homeTeam?.name?.trim();
+    const away = row.awayTeam?.name?.trim();
+    const homeGoals = row.score?.fullTime?.home;
+    const awayGoals = row.score?.fullTime?.away;
+    if (row.status !== "FINISHED" || !row.utcDate || !home || !away || typeof homeGoals !== "number" || typeof awayGoals !== "number" || !Number.isInteger(homeGoals) || !Number.isInteger(awayGoals)) continue;
+    addRecent(home, row.utcDate, homeGoals > awayGoals ? "W" : homeGoals === awayGoals ? "D" : "L", homeGoals, awayGoals, "home");
+    addRecent(away, row.utcDate, awayGoals > homeGoals ? "W" : homeGoals === awayGoals ? "D" : "L", awayGoals, homeGoals, "away");
+  }
   const unavailable: string[] = [];
   let nextIndex = 0;
 
@@ -548,7 +601,7 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
       count: counts.get(competition.code) ?? 0,
     })),
     fixtures,
-    unavailable: [...unavailable, ...api.unavailable, ...odds.unavailable, ...betika.unavailable],
+    unavailable: [...unavailable, ...footballData.unavailable, ...api.unavailable, ...odds.unavailable, ...betika.unavailable],
     today: from,
     tomorrow,
     liveProvider: api.fixtures.length > 0 || odds.fixtures.length > 0 || betika.fixtures.length > 0,
