@@ -15,6 +15,7 @@ import { BOOKS } from "@/lib/price";
 import { AccuracyNotice } from "@/components/disclaimer";
 import { ModelMonitor } from "@/components/model-monitor";
 import { ProviderStatus } from "@/components/provider-status";
+import { VisitorCount } from "@/components/visitor-count";
 import { useDesk, type DeskView } from "@/lib/desk-store";
 
 const NAV: { id: DeskView; label: string; short: string; icon: typeof Sparkles }[] = [
@@ -74,6 +75,7 @@ export function Desk() {
               </p>
             </div>
           </div>
+          <VisitorCount />
           <nav className="hidden items-center gap-1 md:flex" aria-label="Sections">
             {NAV.map((item) => (
               <NavButton
