@@ -3,6 +3,7 @@ import { LEAGUE_CODES } from "@/data/weekend";
 import { fixtureAsPricedMatch, getExpandedFixtures, type ExpandedFixtureFeed } from "@/lib/global-fixtures";
 import { useDesk } from "@/lib/desk-store";
 import { MatchCard } from "@/components/match-card";
+import { syncTracker } from "@/lib/tracker-fn";
 const PAGE_SIZE = 2000;
 
 export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "today-tomorrow" | "future" }) {
@@ -61,7 +62,11 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
     setLoading(true);
     setError(false);
     try {
-      setFeed(await getExpandedFixtures());
+      const nextFeed = await getExpandedFixtures();
+      setFeed(nextFeed);
+      // Recording is additive and server-computed; it freezes only future
+      // fixtures, allowing completed games to settle against the same pick.
+      void syncTracker().catch(() => undefined);
     } catch {
       setError(true);
     } finally {

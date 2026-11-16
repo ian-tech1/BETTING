@@ -8,6 +8,7 @@ type ResultItem = {
   id: string;
   date: string;
   league: string;
+  category: string;
   code: string;
   home: string;
   away: string;
@@ -23,12 +24,26 @@ type ResultItem = {
 
 const sideLabel = (side: ResultItem["result"]) => side === "home" ? "1 · Home" : side === "draw" ? "X · Draw" : "2 · Away";
 
+function competitionCategory(league: string, code?: string) {
+  const value = `${code ?? ""} ${league}`.toLowerCase();
+  if (/epl|premier league|english premier/.test(value)) return "EPL";
+  if (/champions league|europa league|conference league|uefa|ucl|uel|uec/.test(value)) return "UEFA";
+  if (/la liga|laliga|primera division/.test(value)) return "LALIGA";
+  if (/bundesliga|german/.test(value)) return "BUNDESLIGA";
+  if (/serie a|italian/.test(value)) return "SERIE A";
+  if (/ligue 1|french/.test(value)) return "LIGUE 1";
+  if (/eredivisie|dutch/.test(value)) return "EREDIVISIE";
+  if (/championship|england 2/.test(value)) return "CHAMPIONSHIP";
+  return code?.trim().toUpperCase() || "OTHER";
+}
+
 function catalogueItem(match: SettledMatch): ResultItem {
   const result = actualSide(match);
   return {
     id: match.id,
     date: match.playedLabel,
     league: match.league,
+    category: competitionCategory(match.league, match.code),
     code: match.code,
     home: match.home.name,
     away: match.away.name,
@@ -48,6 +63,7 @@ function ledgerItem(row: ResultLedgerRow): ResultItem {
     id: row.id,
     date: row.kickoffAt.slice(0, 10),
     league: row.league,
+    category: competitionCategory(row.league),
     code: row.league,
     home: row.home,
     away: row.away,
@@ -70,6 +86,7 @@ export function Recent() {
   const [ledger, setLedger] = useState<ResultLedgerRow[]>([]);
   const [mode, setMode] = useState<"all" | "jackpot">("all");
   const [selectedDate, setSelectedDate] = useState("ALL");
+  const [selectedCategory, setSelectedCategory] = useState("ALL");
 
   useEffect(() => {
     let active = true;
@@ -82,10 +99,12 @@ export function Recent() {
     ...RECENT.map(catalogueItem).filter((item) => !ledger.some((row) => row.id === item.id)),
   ].sort((a, b) => b.date.localeCompare(a.date)), [ledger]);
   const dates = useMemo(() => [...new Set(allItems.map((item) => item.date))].sort((a, b) => b.localeCompare(a)), [allItems]);
+  const categories = useMemo(() => [...new Set(allItems.map((item) => item.category))].sort(), [allItems]);
   const q = query.trim().toLowerCase();
   const rows = allItems.filter((item) => {
     if (mode === "jackpot" && !item.jackpot) return false;
     if (selectedDate !== "ALL" && item.date !== selectedDate) return false;
+    if (selectedCategory !== "ALL" && item.category !== selectedCategory) return false;
     if (league !== "ALL" && item.code !== league && item.league !== league) return false;
     if (!q) return true;
     return `${item.home} ${item.away} ${item.league}`.toLowerCase().includes(q);
@@ -109,9 +128,13 @@ export function Recent() {
             <option value="ALL">All previous dates</option>
             {dates.map((date) => <option key={date} value={date}>{date}</option>)}
           </select>
+          <select value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className="h-10 rounded-full border border-line bg-surface px-3 text-sm text-fg" aria-label="Select competition category">
+            <option value="ALL">All categories</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
         </div>
       </div>
-      <p className="text-sm text-muted">{hit} of {rows.length} predictions landed in this filter. Historical accuracy is descriptive and updates after verified results are settled.</p>
+        <p className="text-sm text-muted">{hit} of {rows.length} predictions landed in this filter. Results are grouped by competition category and update after verified scores are settled.</p>
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">No completed result matches this filter yet.</p>
       ) : (
@@ -129,7 +152,7 @@ function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; boo
     <>
       <p className="font-display text-3xl tabular-nums">{item.homeGoals === null || item.awayGoals === null ? "—" : `${item.homeGoals}–${item.awayGoals}`}</p>
       <div>
-        <p className="text-sm text-muted">{item.league} · {item.date} · {item.jackpot ? "Jackpot result" : item.source}</p>
+        <p className="text-sm text-muted">{item.category} · {item.league} · {item.date} · {item.jackpot ? "Jackpot result" : item.source}</p>
         <p className="font-medium">{item.home} v {item.away}</p>
         <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
       </div>

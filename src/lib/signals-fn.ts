@@ -91,7 +91,8 @@ export type ResultLedgerRow = {
 /** Verified completed prediction records for the Results ledger. */
 export const getResultLedger = createServerFn({ method: "GET" }).handler(async (): Promise<ResultLedgerRow[]> => {
   try {
-    const { settlePending, loadPredictions } = await import("@/lib/tracker.server");
+    const { recordUpcoming, settlePending, loadPredictions } = await import("@/lib/tracker.server");
+    await recordUpcoming().catch(() => undefined);
     await settlePending();
     const rows = await loadPredictions();
     return rows

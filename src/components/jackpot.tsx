@@ -745,16 +745,16 @@ function JackpotGameCard({
 }) {
   const [copied, setCopied] = useState(false);
   const priced = useMemo(() => modeledFixture(game), [game]);
+  const labFallback = useMemo(() => baselineFixture(game), [game]);
+  const labMatch = priced ?? labFallback;
   const report = useMemo(
-    () => (priced ? buildAdvancedReport(priced.home, priced.away) : null),
-    [priced],
+    () => buildAdvancedReport(labMatch.home, labMatch.away),
+    [labMatch],
   );
   const odds = game.odds;
   const homeFormSide = priced?.home ?? knownTeamSide(game.home);
   const awayFormSide = priced?.away ?? knownTeamSide(game.away);
-  const labHome = homeFormSide;
-  const labAway = awayFormSide;
-  const displayReport = labHome && labAway ? buildAdvancedReport(labHome, labAway) : null;
+  const displayReport = report;
   const probs = odds ? fair(odds) : null;
   const modelPick = report
     ? predictorPickLabel(
@@ -769,7 +769,7 @@ function JackpotGameCard({
           isModelDisagreement(probs[pick], report.ensemble[pick]),
         )
       : [];
-  const finalMatch = priced ?? (!odds ? baselineFixture(game) : null);
+  const finalMatch = labMatch;
   const final = finalMatch
     ? buildConsensus(finalMatch.home, finalMatch.away, { odds: odds ?? undefined, history: loadHistory(), league: finalMatch.league })
     : null;
@@ -838,15 +838,13 @@ function JackpotGameCard({
       <p className="mt-3 text-xs text-muted">
         1 = {game.home} to win · X = draw · 2 = {game.away} to win
       </p>
-      {report && probs ? (
+      {report ? (
         <p className="mt-2 text-sm text-muted">
           Stats-only lean (feeds the Final tip above): <span className="text-fg">{modelPick}</span> ·{" "}
           {Math.round(report.ensemble[report.pick] * 100)}% · {report.agreement}/
           {report.models.length} formulas agree · sample {report.sampleGames} games.
         </p>
-      ) : (
-        <p className="mt-2 text-sm text-muted">No verified team-stat match is available for this game. The prediction lab will remain limited until current team data is matched.</p>
-      )}
+      ) : null}
       {displayReport ? (
         <div className="mt-3 rounded-card border border-line bg-raised p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-signal">Prediction lab · {displayReport.models.length}-model ensemble</p>
@@ -956,7 +954,7 @@ function JackpotGameCard({
           score {priced.score}. {priced.read}
         </p>
       ) : null}
-      {priced ? <PredictionLab match={priced} odds={game.odds} /> : null}
+      <PredictionLab match={labMatch} odds={game.odds} />
       {game.manual ? (
         <p className="mt-2 text-xs text-muted">
           Remove this row with the trash button if the event, team order, or price changes.

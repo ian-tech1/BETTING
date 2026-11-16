@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { env } from "./env.server";
 import { getSql, ensureDbReady } from "./db";
-import { MATCHES, kickoffMs } from "./price";
+import { MATCHES, kickoffMs, type PricedMatch } from "./price";
 import { buildConsensus } from "./consensus";
 import { buildAdvancedReport } from "./advanced-predictors";
 import { canRecord, pairResult, MODEL_VERSION, type FeedResult, type JsonValue, type PredictionRow, type Side } from "./tracker";
@@ -156,8 +156,26 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
   const history = previous.filter((r): r is PredictionRow & { result: Side } => !!r.result && Date.parse(r.recordedAt) < Date.parse(r.kickoffAt)).map((r) => ({
     engine: r.engine, ai: r.ai, final: r.final, result: r.result, league: r.league, recordedAt: r.recordedAt, kickoffAt: r.kickoffAt,
   }));
+  const candidates: { match: PricedMatch; kickoffAt: string }[] = [];
   for (const m of MATCHES) {
     const k = kickoffMs(m.id);
+    if (k !== null && k > nowMs) candidates.push({ match: m, kickoffAt: new Date(k).toISOString() });
+  }
+  try {
+    const { fixtureAsPricedMatch, getExpandedFixtures } = await import("./global-fixtures");
+    const feed = await getExpandedFixtures();
+    for (const fixture of feed.fixtures) {
+      const fixtureTime = fixture.kickoffAt ? Date.parse(fixture.kickoffAt) : Number.NaN;
+      if (!Number.isFinite(fixtureTime) || fixtureTime <= nowMs) continue;
+      const match = fixtureAsPricedMatch(fixture);
+      if (!existing.has(match.id) && !candidates.some((candidate) => candidate.match.id === match.id)) {
+        candidates.push({ match, kickoffAt: new Date(fixtureTime).toISOString() });
+      }
+    }
+  } catch { /* live fixture discovery is additive; static forecasts remain available */ }
+
+  for (const { match: m, kickoffAt } of candidates) {
+    const k = Date.parse(kickoffAt);
     const gate = canRecord(nowMs, k);
     if (!gate.ok) {
       if (k === null) out.skipped.noKickoff++;
@@ -165,7 +183,6 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       continue;
     }
     if (existing.has(m.id)) { out.alreadyLogged++; continue; }
-    const kickoffAt = new Date(k!).toISOString();
     const initial = buildConsensus(m.home, m.away, { history, league: m.league });
     let signals: Signals & { used: string[] } = {
       used: [],
