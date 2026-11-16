@@ -128,6 +128,8 @@ export function Recent() {
   const exactScores = rows.filter((item) => item.homeGoals !== null && item.awayGoals !== null && item.match?.homeGoals === item.homeGoals && item.match?.awayGoals === item.awayGoals).length;
   const outcomeCounts = (['home', 'draw', 'away'] as const).map((outcome) => ({ outcome, total: rows.filter((item) => item.result === outcome).length, landed: rows.filter((item) => item.result === outcome && item.pick === outcome).length }));
   const groupedDates = [...new Set(rows.map((item) => item.date))];
+  const latestVerifiedDate = dates[0] ?? null;
+  const coverageGap = latestVerifiedDate ? Math.floor((Date.now() - Date.parse(`${latestVerifiedDate}T23:59:59Z`)) / 86400000) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -163,6 +165,12 @@ export function Recent() {
         {outcomeCounts.map(({ outcome, total, landed }) => <span key={outcome} className="rounded-full border border-line px-3 py-1">{sideLabel(outcome)}: {landed}/{total}</span>)}
         {syncError ? <span className="rounded-full border border-red-400/60 px-3 py-1 text-red-200">Unable to refresh verified scores; showing last successful data.</span> : <span className="rounded-full border border-signal/50 px-3 py-1 text-signal">Auto-refresh every 5 minutes</span>}
       </div>
+      {coverageGap !== null && coverageGap > 1 ? (
+        <section className="rounded-card border border-amber-400/60 bg-amber-950/30 p-3 text-sm text-amber-100" aria-label="Verified result coverage warning">
+          <p className="font-semibold">Verified result coverage ends at {latestVerifiedDate}</p>
+          <p className="mt-1 text-xs text-amber-100/80">Newer dates are not being invented or marked final. The football-data.org account is disabled and the API-Football daily quota is exhausted; OpenFootball is currently the available verified fallback. Restore either provider to populate later dates.</p>
+        </section>
+      ) : null}
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">{loading ? "Checking verified results…" : "No completed result matches this filter yet."}</p>
       ) : (
