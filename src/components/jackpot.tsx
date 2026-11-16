@@ -8,7 +8,7 @@ import { loadHistory } from "@/lib/consensus-history";
 import { refreshJackpot, type LiveGame } from "@/lib/jackpot-live";
 import { buildAdvancedReport, predictorPickLabel } from "@/lib/advanced-predictors";
 import { KICKOFF_ISO } from "@/data/kickoffs";
-import { MATCHES, type PricedMatch } from "@/lib/price";
+import { MATCHES, priceMatch, type PricedMatch } from "@/lib/price";
 import { isModelDisagreement, sameTeam, topResult } from "@/lib/jackpot-utils";
 import {
   useDesk,
@@ -103,12 +103,38 @@ function modeledFixture(game: Game): PricedMatch | undefined {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
+function baselineFixture(game: Game): PricedMatch {
+  const neutral = (name: string) => ({
+    name,
+    short: name,
+    pos: 0,
+    form: [] as ("W" | "D" | "L")[],
+    xgFor: 1.35,
+    xgAgainst: 1.35,
+    gf: 0,
+    ga: 0,
+    played: 0,
+    out: [],
+  });
+  return priceMatch({
+    id: `baseline-${game.id}`,
+    league: game.league,
+    code: "EPL",
+    day: "Midweek",
+    dateLabel: game.when,
+    time: "—",
+    venue: "Unavailable",
+    home: neutral(game.home),
+    away: neutral(game.away),
+  });
+}
+
 function suggestedPick(game: Game): Pick | null {
-  const match = modeledFixture(game);
+  const match = modeledFixture(game) ?? (!game.odds ? baselineFixture(game) : undefined);
   // One reconciled consensus decides the pick, so the auto-pick always equals the Final tip shown.
   if (match) {
     const consensus = buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory() });
-    return consensus.tier === "PASS" ? null : consensus.pick;
+    return consensus.pick;
   }
   if (game.odds) return topResult(fair(game.odds));
   // No exact model or verified odds are available: leave the game unselected.
@@ -743,8 +769,9 @@ function JackpotGameCard({
           isModelDisagreement(probs[pick], report.ensemble[pick]),
         )
       : [];
-  const final = priced
-    ? buildConsensus(priced.home, priced.away, { odds: odds ?? undefined, history: loadHistory(), league: priced.league })
+  const finalMatch = priced ?? (!odds ? baselineFixture(game) : null);
+  const final = finalMatch
+    ? buildConsensus(finalMatch.home, finalMatch.away, { odds: odds ?? undefined, history: loadHistory(), league: finalMatch.league })
     : null;
   const finalMargin = final ? final.probabilities[final.pick] - Math.max(...Object.entries(final.probabilities).filter(([pick]) => pick !== final.pick).map(([, value]) => value)) : 0;
   const availability = [...(priced?.home.out ?? []), ...(priced?.away.out ?? [])].filter((item) => !/no new|no senior|no confirmed/i.test(item));
@@ -831,10 +858,10 @@ function JackpotGameCard({
       {final ? (
         <section className="mt-3 rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" aria-label="Jackpot unified final prediction">
           <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-          <p className="mt-1 text-lg font-semibold text-fg">{final.tier === "PASS" ? "PASS · INSUFFICIENT DATA" : `${mark(final.pick)} · ${nameOf(game, final.pick)}`}</p>
-          <p className="mt-1 text-xs text-muted">{final.tier === "PASS" ? "No outcome selected · insufficient data" : `${Math.round(final.probabilities[final.pick] * 100)}% · ${final.tier}`} · {report?.models.length ?? 0} model formulas · scoreline {priced?.score ?? "—"}</p>
+          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {mark(final.pick)} · {nameOf(game, final.pick)}</p>
+          <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.insufficientData ? "LOW confidence" : final.tier} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.tier !== "PASS" && final.pick === pick ? " · FINAL" : ""}</button>)}
+            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>{mark(pick)} · {nameOf(game, pick)}{final.pick === pick ? " · FINAL" : ""}</button>)}
           </div>
           <p className="mt-2 text-[11px] text-red-100/80">Select the highlighted FINAL result for the Jackpot card. PASS is a warning, not a guarantee.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">
@@ -843,7 +870,7 @@ function JackpotGameCard({
             <span>Away form {awayFormSide ? `${formPoints(awayFormSide.form)}/15` : "n/a"}</span>
             <span>{final.enginePick === final.aiPick ? "Engine + AI aligned" : "Engine / AI split"}</span>
           </div>
-          <button type="button" onClick={() => { void navigator.clipboard?.writeText(`${game.home} v ${game.away}: ${final.tier === "PASS" ? "PASS" : `${mark(final.pick)} ${nameOf(game, final.pick)}`} · scoreline ${priced?.score ?? "n/a"}`).then(() => setCopied(true)); }} className="mt-3 h-9 rounded-full border border-line px-3 text-xs text-fg">{copied ? "Final pick copied" : "Copy final pick"}</button>
+          <button type="button" onClick={() => { void navigator.clipboard?.writeText(`${game.home} v ${game.away}: ${mark(final.pick)} ${nameOf(game, final.pick)} · scoreline ${finalMatch?.score ?? "n/a"}`).then(() => setCopied(true)); }} className="mt-3 h-9 rounded-full border border-line px-3 text-xs text-fg">{copied ? "Final pick copied" : "Copy final pick"}</button>
         </section>
       ) : null}
       {odds ? (

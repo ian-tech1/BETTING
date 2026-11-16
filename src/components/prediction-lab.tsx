@@ -228,7 +228,7 @@ function LiveDataStatus({ signal, refreshing, failed, onRefresh }: { signal: Sig
         Weather diagnostic for {new Date(signal.weather.validAt).toLocaleString()}: {signal.weather.temperatureC === undefined ? "temperature n/a" : `${signal.weather.temperatureC}°C`}, {signal.weather.precipitationMm === undefined ? "rain n/a" : `${signal.weather.precipitationMm} mm/h`}, {signal.weather.windKmh === undefined ? "wind n/a" : `${signal.weather.windKmh} km/h`}. {signal.weather.diagnostics.join(" ")}
         {" "}<a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline">Weather data by Open-Meteo</a>.
       </p> : null}
-      {freshness?.action === "pass" ? <p className="mt-2 text-sm font-medium text-[#EF4444]">Pass: required current team data could not be verified.</p> : null}
+      {freshness?.action === "pass" ? <p className="mt-2 text-sm font-medium text-[#F59E0B]">LOW confidence: required current team data could not be verified; the final selection uses the available baseline evidence.</p> : null}
       <p className="mt-2 text-[11px] text-muted">Late lineups are requested on refresh within 90 minutes of a verified kickoff and saved as a separate observation; the original forecast stays frozen.</p>
     </section>
   );

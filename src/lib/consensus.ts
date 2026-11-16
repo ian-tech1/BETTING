@@ -103,7 +103,7 @@ export function buildConsensus(
 
   // Extra reliability checks, each lowers confidence one step.
   const cautions: string[] = [];
-  if (freshness.action === "pass") cautions.push("Fresh required data is missing; the final tip is PASS.");
+  if (freshness.action === "pass") cautions.push("Fresh required data is missing; this is a low-confidence baseline selection.");
   else if (freshness.action === "downgrade") cautions.push("Required data is stale; confidence has been downgraded.");
   cautions.push(...freshness.reasons);
   if (!ai.stressStable) cautions.push("Result flips under a stress test");
@@ -116,12 +116,12 @@ export function buildConsensus(
   if (conflict) cautions.push("Engine and AI lab disagreed; reconciled");
   const steps = cautions.filter((c) => !c.includes("reconciled")).length;
   const idx = Math.min(3, TIERS.indexOf(base.tier) + steps + (freshness.action === "downgrade" && age <= 48 ? 1 : 0));
-  const tier = insufficientData || freshness.action === "pass" ? "PASS" : TIERS[idx];
-  const code = tier === "PASS" ? "PASS" : base.pick;
+  const tier = insufficientData || freshness.action === "pass" || base.tier === "PASS" ? "C" : TIERS[idx] === "PASS" ? "C" : TIERS[idx];
+  const code = pick === "home" ? "1" : pick === "draw" ? "X" : "2";
 
   const color: Color = opts.live
     ? "#06B6D4"
-    : tier === "PASS" || probabilities[pick] < 0.42
+    : probabilities[pick] < 0.42
       ? "#EF4444"
       : tier === "A" && pick !== "draw"
         ? "#10B981"
@@ -133,8 +133,8 @@ export function buildConsensus(
       : color === "#F59E0B"
         ? pick === "draw" ? "Draw option, moderate confidence" : "Moderate confidence"
         : "High risk, lower probability";
-  if (insufficientData) cautions.push("Verified team statistics, form, or xG are unavailable; no outcome is selected.");
-  return { probabilities, pick, code, tier, color, label: insufficientData ? "PASS · insufficient data" : label, conflict, enginePick: argmax(engine.blend), aiPick: ai.pick, weights, cautions, engineProbs: engine.blend, aiProbs: ai.ensemble, signalNotes: withSignals.notes, band, freshness, insufficientData };
+  if (insufficientData) cautions.push("Verified team statistics, form, or xG are unavailable; selected from the available baseline evidence.");
+  return { probabilities, pick, code, tier, color, label: insufficientData || freshness.action === "pass" ? "LOW confidence · limited data" : label, conflict, enginePick: argmax(engine.blend), aiPick: ai.pick, weights, cautions, engineProbs: engine.blend, aiProbs: ai.ensemble, signalNotes: withSignals.notes, band, freshness, insufficientData };
 }
 
 /**
@@ -152,7 +152,7 @@ export function liveConsensus(pre: Consensus, play: Triple, minute: number): Con
   const probabilities = { home: mixed.home / sum, draw: mixed.draw / sum, away: mixed.away / sum };
   const pick = argmax(probabilities);
   const top = probabilities[pick];
-  const tier = top >= 0.7 ? "A" : top >= 0.55 ? "B" : top >= 0.45 ? "C" : "PASS";
-  const code = tier === "PASS" ? "PASS" : pick === "home" ? "1" : pick === "draw" ? "X" : "2";
+  const tier = top >= 0.7 ? "A" : top >= 0.55 ? "B" : "C";
+  const code = pick === "home" ? "1" : pick === "draw" ? "X" : "2";
   return { ...pre, probabilities, pick, tier, code, color: "#06B6D4", label: "Live consensus update", conflict: false };
 }

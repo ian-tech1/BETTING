@@ -10,13 +10,13 @@ export function ConsensusBadge({ c, home, away, signalsUsed = [] }: { c: Consens
       className="rounded-card p-3"
       style={{ border: `2px solid ${c.color}`, background: `${c.color}1A` }}
       role="status"
-      aria-label={`Final tip ${c.code === "PASS" ? "pass" : who}`}
+      aria-label={`Final prediction ${who}`}
     >
       <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: c.color }}>
         Final tip · {c.label}
       </p>
       <p className="mt-1 text-base font-semibold text-fg">
-        {c.tier === "PASS" ? "PASS (no safe pick)" : `${who} (${c.code === "PASS" ? "-" : c.pick === "home" ? "1" : c.pick === "draw" ? "X" : "2"})`}
+        {`${who} (${c.pick === "home" ? "1" : c.pick === "draw" ? "X" : "2"})`}
         <span className="ml-2 text-sm font-normal text-muted">
           {Math.round(c.probabilities[c.pick] * 100)}% · tier {c.tier}{covered}
         </span>

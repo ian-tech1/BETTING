@@ -112,7 +112,7 @@ export function ModelMonitor() {
     ["Draw calibration", drawCalibration === null ? "n/a" : `${Math.round(drawCalibration * 100)} pp`, "Outcome-specific error for the draw probability on recent results."],
     ["Top-two coverage", `${Math.round(topTwoCoverage * 100)}%`, topTwoCoverage >= 0.78 ? "Two outcomes cover most probability; a single pick is less decisive." : "The leading outcome carries a larger share of the probability."],
   ] as const;
-  const verdictTone = consensus.tier === "PASS" ? "bad" : consensus.enginePick === consensus.aiPick ? "good" : "warn";
+  const verdictTone = consensus.insufficientData ? "warn" : consensus.enginePick === consensus.aiPick ? "good" : "warn";
 
   return (
     <section className="rounded-card border border-line bg-surface p-4" aria-labelledby="model-monitor-title">
@@ -120,15 +120,15 @@ export function ModelMonitor() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-signal">Decision layer</p>
           <h2 id="model-monitor-title" className="mt-1 font-display text-3xl">Final call monitor</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted">The dashboard now compares the two headline models against previous settled predictions, then makes one reconciled call. It shows PASS when current data is not strong enough.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted">The dashboard compares the two headline models against previous settled predictions, then makes one reconciled 1/X/2 call. Limited data lowers confidence rather than removing the selection.</p>
         </div>
-        <Badge tone={verdictTone}>{consensus.tier === "PASS" ? "PASS · verify data" : `FINAL · ${OUTCOME[consensus.pick]}`}</Badge>
+        <Badge tone={verdictTone}>{`FINAL · ${OUTCOME[consensus.pick]}${consensus.insufficientData ? " · LOW CONFIDENCE" : ""}`}</Badge>
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-4">
-        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Final prediction</p><p className="mt-1 text-xl font-semibold">{consensus.tier === "PASS" ? "PASS" : OUTCOME[consensus.pick]}</p><p className="mt-1 text-xs text-muted">{Math.round(consensus.probabilities[consensus.pick] * 100)}% · tier {consensus.tier}</p></div>
+        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Final prediction</p><p className="mt-1 text-xl font-semibold">{OUTCOME[consensus.pick]}</p><p className="mt-1 text-xs text-muted">{Math.round(consensus.probabilities[consensus.pick] * 100)}% · {consensus.insufficientData ? "LOW confidence" : `tier ${consensus.tier}`}</p></div>
         <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Best model now</p><p className="mt-1 text-xl font-semibold">{best}</p><p className="mt-1 text-xs text-muted">Historical weighting · {history.length} logged</p></div>
         <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Two-model check</p><p className="mt-1 text-xl font-semibold">{consensus.enginePick === consensus.aiPick ? "Aligned" : "Split"}</p><p className="mt-1 text-xs text-muted">Engine {OUTCOME[consensus.enginePick]} · AI {OUTCOME[consensus.aiPick]}</p></div>
-        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">PASS rule</p><p className="mt-1 text-xl font-semibold">{consensus.tier === "PASS" ? "Active" : "Clear"}</p><p className="mt-1 text-xs text-muted">Freshness, model split, margin and stress checks</p></div>
+        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Confidence rule</p><p className="mt-1 text-xl font-semibold">{consensus.insufficientData ? "LOW" : "Measured"}</p><p className="mt-1 text-xs text-muted">Freshness, model split, margin and stress checks</p></div>
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {featureRows.map(([name, value, note]) => <div key={name} className="rounded-card border border-line bg-raised p-3"><div className="flex items-start justify-between gap-2"><p className="text-xs text-muted">{name}</p><span className="text-sm font-semibold tabular-nums text-fg">{value}</span></div><p className="mt-1 text-[11px] text-muted">{note}</p></div>)}
