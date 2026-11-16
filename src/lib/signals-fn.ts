@@ -72,6 +72,51 @@ export const getPredictionLearningHistory = createServerFn({ method: "GET" }).ha
   }
 });
 
+export type ResultLedgerRow = {
+  id: string;
+  home: string;
+  away: string;
+  league: string;
+  kickoffAt: string;
+  recordedAt: string;
+  pick: "home" | "draw" | "away";
+  probabilities: Triple;
+  result: "home" | "draw" | "away";
+  homeGoals: number | null;
+  awayGoals: number | null;
+  resultSource: string | null;
+  jackpot: boolean;
+};
+
+/** Verified completed prediction records for the Results ledger. */
+export const getResultLedger = createServerFn({ method: "GET" }).handler(async (): Promise<ResultLedgerRow[]> => {
+  try {
+    const { settlePending, loadPredictions } = await import("@/lib/tracker.server");
+    await settlePending();
+    const rows = await loadPredictions();
+    return rows
+      .filter((row) => row.result && Date.parse(row.kickoffAt) < Date.now())
+      .map((row) => ({
+        id: row.matchId,
+        home: row.home,
+        away: row.away,
+        league: row.league,
+        kickoffAt: row.kickoffAt,
+        recordedAt: row.recordedAt,
+        pick: row.pick,
+        probabilities: row.final,
+        result: row.result!,
+        homeGoals: row.homeGoals,
+        awayGoals: row.awayGoals,
+        resultSource: row.resultSource,
+        jackpot: /jackpot|betika/i.test(`${row.matchId} ${row.league}`),
+      }))
+      .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));
+  } catch {
+    return [];
+  }
+});
+
 /**
  * Records every finished match on the server. The server computes both predictions itself from
  * bundled data, so a client cannot forge a result. Idempotent: a match is stored once.

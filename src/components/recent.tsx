@@ -1,6 +1,65 @@
+import { useEffect, useMemo, useState } from "react";
 import { formatOdds, pct } from "@/lib/format";
-import { actualSide, quoteAt, RECENT, selectionName, shortMarket, type SettledMatch } from "@/lib/price";
+import { actualSide, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
+import { getResultLedger, type ResultLedgerRow } from "@/lib/signals-fn";
 import { useDesk } from "@/lib/desk-store";
+
+type ResultItem = {
+  id: string;
+  date: string;
+  league: string;
+  code: string;
+  home: string;
+  away: string;
+  homeGoals: number | null;
+  awayGoals: number | null;
+  pick: "home" | "draw" | "away";
+  probabilities: { home: number; draw: number; away: number };
+  result: "home" | "draw" | "away";
+  source: string;
+  jackpot: boolean;
+  match?: SettledMatch;
+};
+
+const sideLabel = (side: ResultItem["result"]) => side === "home" ? "1 · Home" : side === "draw" ? "X · Draw" : "2 · Away";
+
+function catalogueItem(match: SettledMatch): ResultItem {
+  const result = actualSide(match);
+  return {
+    id: match.id,
+    date: match.playedLabel,
+    league: match.league,
+    code: match.code,
+    home: match.home.name,
+    away: match.away.name,
+    homeGoals: match.homeGoals,
+    awayGoals: match.awayGoals,
+    pick: match.likely.market as ResultItem["pick"],
+    probabilities: { home: match.model.home, draw: match.model.draw, away: match.model.away },
+    result,
+    source: "Built-in historical results",
+    jackpot: /jackpot|betika/i.test(`${match.id} ${match.league}`),
+    match,
+  };
+}
+
+function ledgerItem(row: ResultLedgerRow): ResultItem {
+  return {
+    id: row.id,
+    date: row.kickoffAt.slice(0, 10),
+    league: row.league,
+    code: row.league,
+    home: row.home,
+    away: row.away,
+    homeGoals: row.homeGoals,
+    awayGoals: row.awayGoals,
+    pick: row.pick,
+    probabilities: row.probabilities,
+    result: row.result,
+    source: row.resultSource ?? "Verified result feed",
+    jackpot: row.jackpot,
+  };
+}
 
 export function Recent() {
   const league = useDesk((s) => s.league);
@@ -8,80 +67,77 @@ export function Recent() {
   const bookId = useDesk((s) => s.bookId);
   const oddsFormat = useDesk((s) => s.oddsFormat);
   const setOpen = useDesk((s) => s.setOpen);
+  const [ledger, setLedger] = useState<ResultLedgerRow[]>([]);
+  const [mode, setMode] = useState<"all" | "jackpot">("all");
+  const [selectedDate, setSelectedDate] = useState("ALL");
+
+  useEffect(() => {
+    let active = true;
+    void getResultLedger().then((rows) => active && setLedger(rows)).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const allItems = useMemo(() => [
+    ...ledger.map(ledgerItem),
+    ...RECENT.map(catalogueItem).filter((item) => !ledger.some((row) => row.id === item.id)),
+  ].sort((a, b) => b.date.localeCompare(a.date)), [ledger]);
+  const dates = useMemo(() => [...new Set(allItems.map((item) => item.date))].sort((a, b) => b.localeCompare(a)), [allItems]);
   const q = query.trim().toLowerCase();
-  const rows = RECENT.filter((match) => {
-    if (league !== "ALL" && match.code !== league) return false;
+  const rows = allItems.filter((item) => {
+    if (mode === "jackpot" && !item.jackpot) return false;
+    if (selectedDate !== "ALL" && item.date !== selectedDate) return false;
+    if (league !== "ALL" && item.code !== league && item.league !== league) return false;
     if (!q) return true;
-    return `${match.home.name} ${match.away.name}`.toLowerCase().includes(q);
+    return `${item.home} ${item.away} ${item.league}`.toLowerCase().includes(q);
   });
-  const hit = rows.filter((match) => actualSide(match) === match.likely.market).length;
+  const hit = rows.filter((item) => item.result === item.pick).length;
 
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="font-display text-4xl">Recent games</h1>
-          <p className="mt-2 max-w-2xl text-pretty text-muted">
-            Finished matches from 1–4 November. The score is the outcome. The line under it is what the model
-            thought was most likely, and whether that call landed. These are historical baseline calls,
-            not the live reconciled Final tip used on Ready/Upcoming. {hit} of {rows.length} in this filter.
+        <h1 className="font-display text-4xl">Results</h1>
+        <p className="mt-2 max-w-3xl text-pretty text-muted">
+          View every available completed result with the recorded prediction, probability and final outcome attached. Verified database results are combined with the existing historical catalogue; the system never turns an unsettled fixture into a result.
         </p>
+        <div className="mt-4 flex flex-wrap gap-2" aria-label="Result filters">
+          {(["all", "jackpot"] as const).map((value) => (
+            <button key={value} type="button" onClick={() => setMode(value)} className={`h-10 rounded-full border px-4 text-sm ${mode === value ? "border-signal bg-signal text-ink" : "border-line"}`}>
+              {value === "all" ? `All results (${allItems.length})` : `Jackpot results (${allItems.filter((item) => item.jackpot).length})`}
+            </button>
+          ))}
+          <select value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} className="h-10 rounded-full border border-line bg-surface px-3 text-sm text-fg" aria-label="Select result date">
+            <option value="ALL">All previous dates</option>
+            {dates.map((date) => <option key={date} value={date}>{date}</option>)}
+          </select>
+        </div>
       </div>
+      <p className="text-sm text-muted">{hit} of {rows.length} predictions landed in this filter. Historical accuracy is descriptive and updates after verified results are settled.</p>
       {rows.length === 0 ? (
-        <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
-          No result in this category.
-        </p>
+        <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">No completed result matches this filter yet.</p>
       ) : (
-      <div className="flex flex-col gap-3">
-        {rows.map((match) => (
-          <ResultRow key={match.id} match={match} bookId={bookId} oddsFormat={oddsFormat} onOpen={() => setOpen(match.id)} />
-        ))}
-      </div>
+        <div className="flex flex-col gap-3">
+          {rows.map((item) => <ResultRow key={item.id} item={item} bookId={bookId} oddsFormat={oddsFormat} onOpen={item.match ? () => setOpen(item.id) : undefined} />)}
+        </div>
       )}
     </div>
   );
 }
 
-function ResultRow({
-  match,
-  bookId,
-  oddsFormat,
-  onOpen,
-}: {
-  match: SettledMatch;
-  bookId: ReturnType<typeof useDesk.getState>["bookId"];
-  oddsFormat: ReturnType<typeof useDesk.getState>["oddsFormat"];
-  onOpen: () => void;
-}) {
-  const actual = actualSide(match);
-  const landed = actual === match.likely.market;
-  const quote = quoteAt(match, bookId, match.likely.market);
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="grid w-full gap-3 rounded-card border border-line bg-surface p-4 text-left md:grid-cols-[auto_1fr_auto] md:items-center"
-    >
-      <p className="font-display text-3xl tabular-nums">
-        {match.homeGoals}–{match.awayGoals}
-      </p>
+function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; bookId: ReturnType<typeof useDesk.getState>["bookId"]; oddsFormat: ReturnType<typeof useDesk.getState>["oddsFormat"]; onOpen?: () => void }) {
+  const landed = item.result === item.pick;
+  const content = (
+    <>
+      <p className="font-display text-3xl tabular-nums">{item.homeGoals === null || item.awayGoals === null ? "—" : `${item.homeGoals}–${item.awayGoals}`}</p>
       <div>
-        <p className="text-sm text-muted">
-          {match.code} · {match.playedLabel} · xG {match.lambdaHome.toFixed(2)}–{match.lambdaAway.toFixed(2)}
-        </p>
-        <p className="font-medium">
-          {match.home.name} v {match.away.name}
-        </p>
-        <p className="text-sm text-muted">
-          Historical baseline called {selectionName(match, match.likely.market)} ({pct(match.likely.model)}) · result{" "}
-          {shortMarket(match, actual)}
-        </p>
+        <p className="text-sm text-muted">{item.league} · {item.date} · {item.jackpot ? "Jackpot result" : item.source}</p>
+        <p className="font-medium">{item.home} v {item.away}</p>
+        <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
       </div>
       <p className={"text-sm " + (landed ? "text-signal" : "text-muted")}>
-        {landed ? "Call landed" : "Call missed"}
-        <span className="mt-1 block tabular-nums text-fg">
-          {quote.book} {formatOdds(quote.odds, oddsFormat)}
-        </span>
+        {landed ? "Prediction landed" : "Prediction missed"}
+        {item.match ? <span className="mt-1 block tabular-nums text-fg">{quoteAt(item.match, bookId, item.pick).book} {formatOdds(quoteAt(item.match, bookId, item.pick).odds, oddsFormat)}</span> : <span className="mt-1 block text-xs text-muted">Verified score attached</span>}
       </p>
-    </button>
+    </>
   );
+  return onOpen ? <button type="button" onClick={onOpen} className="grid w-full gap-3 rounded-card border border-line bg-surface p-4 text-left md:grid-cols-[auto_1fr_auto] md:items-center">{content}</button> : <div className="grid w-full gap-3 rounded-card border border-line bg-surface p-4 md:grid-cols-[auto_1fr_auto] md:items-center">{content}</div>;
 }
