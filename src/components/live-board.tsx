@@ -1,11 +1,10 @@
-import { useState } from "react";
-import { liveFixture, LIVE_RAW, type LiveGoal } from "@/data/live";
-import { LiveStage } from "@/components/live-stage";
-import { useNow } from "@/components/use-now";
+import { useEffect, useMemo, useState } from "react";
+import { getVerifiedLiveGames, type LiveFeedReply, type VerifiedLiveGame } from "@/lib/live-fn";
 import { predictionFeeds } from "@/lib/engines";
 import { formatOdds, pct } from "@/lib/format";
-import { inPlay, liveClock, liveDecimal, scoreAt } from "@/lib/inplay";
-import { BOOKS, LIVE, quoteAt, type PricedMatch } from "@/lib/price";
+import { inPlay, liveDecimal } from "@/lib/inplay";
+import { BOOKS, priceMatch, quoteAt, type PricedMatch } from "@/lib/price";
+import type { LeagueCode, Side } from "@/data/weekend";
 import { useDesk } from "@/lib/desk-store";
 import { useConsensus } from "@/lib/use-consensus";
 import { liveConsensus } from "@/lib/consensus";
@@ -23,26 +22,34 @@ export function LiveBoard() {
   const setPreview = useDesk((s) => s.setPreview);
   const toggleLeg = useDesk((s) => s.toggleLeg);
   const legs = useDesk((s) => s.legs);
-  const { now } = useNow(1000);
   const [filter, setFilter] = useState<LiveFilter>("all");
   const [byMinute, setByMinute] = useState(false);
   const [watchId, setWatchId] = useState<string | null>(null);
+  const [feed, setFeed] = useState<LiveFeedReply>({ games: [], checkedAt: "", unavailable: ["Checking verified live providers…"] });
   const book = BOOKS.find((row) => row.id === bookId);
   const q = query.trim().toLowerCase();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => void getVerifiedLiveGames().then((reply) => active && setFeed(reply)).catch(() => active && setFeed({ games: [], checkedAt: new Date().toISOString(), unavailable: ["Live provider request failed"] }));
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+  const matches = useMemo(() => feed.games.map(toPricedMatch), [feed.games]);
 
-  const rows = LIVE.filter((match) => {
+  const rows = matches.filter((match) => {
     if (league !== "ALL" && match.code !== league) return false;
     if (q && !`${match.home.name} ${match.away.name}`.toLowerCase().includes(q)) return false;
-    const fixture = liveFixture(match.id);
+    const fixture = feed.games.find((game) => game.id === match.id);
     if (!fixture || filter === "all") return true;
-    const score = scoreAt(fixture.goals, liveClock(fixture.offsetMin, now).minute);
+    const score = { home: fixture.homeScore, away: fixture.awayScore };
     if (filter === "level") return score.home === score.away;
     if (filter === "home") return score.home > score.away;
     return score.away > score.home;
   }).sort((a, b) => {
     if (!byMinute) return 0;
-    const am = liveClock(liveFixture(a.id)?.offsetMin ?? 0, now).minute;
-    const bm = liveClock(liveFixture(b.id)?.offsetMin ?? 0, now).minute;
+    const am = feed.games.find((game) => game.id === a.id)?.minute ?? 0;
+    const bm = feed.games.find((game) => game.id === b.id)?.minute ?? 0;
     return bm - am;
   });
   const playing = rows.find((match) => match.id === watchId) ?? rows[0];
@@ -52,11 +59,13 @@ export function LiveBoard() {
       <div>
         <h1 className="font-display text-4xl">Live games</h1>
         <p className="mt-2 max-w-2xl text-pretty text-muted">
-          {LIVE.length} matches on a running tape, {rows.length} showing. The picture is the live view. Watch
-          switches the match and keeps a small window open. It is not a television broadcast.
+          {rows.length} verified matches showing. Only a provider-confirmed in-play status is displayed; the old running-tape fallback has been removed.
         </p>
       </div>
-      {playing ? <LiveStage id={playing.id} /> : null}
+      <div className="rounded-card border border-line bg-surface p-3 text-xs text-muted">
+        <p>{feed.checkedAt ? `Checked ${new Date(feed.checkedAt).toLocaleTimeString()}` : "Checking live providers…"} · Auto-refresh every minute</p>
+        {feed.unavailable.length ? <p className="mt-1 text-amber-200">{feed.unavailable.join(" · ")}</p> : <p className="mt-1 text-signal">API-Football, The Odds API and football-data.org checked.</p>}
+      </div>
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -99,7 +108,7 @@ export function LiveBoard() {
             <LiveCard
               key={match.id}
               match={match}
-              now={now}
+              liveGame={feed.games.find((game) => game.id === match.id)!}
               bookId={bookId}
               sharp={Boolean(book?.sharp)}
               bookName={book?.name ?? ""}
@@ -123,7 +132,7 @@ export function LiveBoard() {
 
 function LiveCard({
   match,
-  now,
+  liveGame,
   bookId,
   sharp,
   bookName,
@@ -135,7 +144,7 @@ function LiveCard({
   onAdd,
 }: {
   match: PricedMatch;
-  now: number | null;
+  liveGame: VerifiedLiveGame;
   bookId: ReturnType<typeof useDesk.getState>["bookId"];
   sharp: boolean;
   bookName: string;
@@ -146,9 +155,8 @@ function LiveCard({
   onPreview: () => void;
   onAdd: (market: "home" | "draw" | "away") => void;
 }) {
-  const fixture = liveFixture(match.id) ?? LIVE_RAW[0];
-  const clock = liveClock(fixture.offsetMin, now);
-  const score = scoreAt(fixture.goals, clock.minute);
+  const clock = { label: liveGame.half === "Half-time" ? "HT" : `${liveGame.minute}'`, minute: liveGame.minute, half: liveGame.half };
+  const score = { home: liveGame.homeScore, away: liveGame.awayScore };
   const play = inPlay(match.lambdaHome, match.lambdaAway, clock.minute, score.home, score.away);
   const lean = play.home >= play.away && play.home >= play.draw ? "home" : play.away >= play.draw ? "away" : "draw";
   const leanP = lean === "home" ? play.home : lean === "away" ? play.away : play.draw;
@@ -156,7 +164,6 @@ function LiveCard({
   const pre = quoteAt(match, bookId, lean);
   const shown = formatOdds(liveDecimal(leanP, sharp), oddsFormat);
   const both = bothStill(score.home, score.away, play.remH, play.remA);
-  const last = lastGoal(fixture.goals, clock.minute);
   const split = play.liveXgH + play.liveXgA || 1;
   const pack = predictionFeeds(match.home, match.away);
   const preTip = useConsensus(match.id, match.home, match.away, { live: true, league: match.league });
@@ -205,8 +212,7 @@ function LiveCard({
         Next goal {match.home.short} {pct(play.nextHome)} · both to score {pct(both)} · was {formatOdds(pre.odds, oddsFormat)}
       </p>
       <p className="text-sm text-muted">
-        {pack.agree} of {pack.core} core reads say {agreeName}. {pack.extraAgree} of {pack.extras.length} extra reads agree. Last goal {last}.
-        {fixture.flag ? ` ${fixture.flag}.` : ""}
+        {pack.agree} of {pack.core} core reads say {agreeName}. {pack.extraAgree} of {pack.extras.length} extra reads agree. · verified by {liveGame.sources.join(" + ")}.
       </p>
       <div className="flex gap-2">
         <button type="button" onClick={onPreview} className="h-11 flex-1 rounded-full bg-signal text-sm font-medium text-ink">
@@ -223,11 +229,13 @@ function LiveCard({
   );
 }
 
-function lastGoal(goals: LiveGoal[], minute: number): string {
-  if (minute < 0) return "not shown yet";
-  const hit = [...goals].reverse().find((goal) => goal.minute <= minute);
-  if (!hit) return "none yet";
-  return `${hit.side === "home" ? "home" : "away"} ${hit.minute}'`;
+function neutralSide(name: string): Side {
+  return { name, short: name, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] };
+}
+
+function toPricedMatch(game: VerifiedLiveGame): PricedMatch {
+  const code = (["EPL", "CHP", "BUN", "LAL", "FRA", "SEA", "ERE", "POR"] as string[]).includes(game.code) ? game.code as LeagueCode : "EPL";
+  return priceMatch({ id: game.id, league: game.league, code, day: "Midweek", dateLabel: "Live", time: "Live", venue: "Unavailable", home: neutralSide(game.home), away: neutralSide(game.away) });
 }
 
 function bothStill(home: number, away: number, remH: number, remA: number): number {
