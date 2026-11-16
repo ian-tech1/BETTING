@@ -48,6 +48,9 @@ export type Side = {
   ga: number;
   played: number;
   out: string[];
+  venueForm?: FormMark[];
+  recentGoalsFor?: number;
+  recentGoalsAgainst?: number;
 };
 
 export type RawMatch = {

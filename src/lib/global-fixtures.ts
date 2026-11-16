@@ -41,8 +41,15 @@ export type ExpandedFixture = {
   status?: string | null;
   verifiedOdds?: { home: number; draw: number; away: number };
   oddsSource?: string;
+  oddsCheckedAt?: string;
   homeForm?: FormMark[];
   awayForm?: FormMark[];
+  homeVenueForm?: FormMark[];
+  awayVenueForm?: FormMark[];
+  homeRecentGoals?: { scored: number; conceded: number };
+  awayRecentGoals?: { scored: number; conceded: number };
+  homeProviderId?: number;
+  awayProviderId?: number;
 };
 
 export type ExpandedFixtureFeed = {
@@ -59,8 +66,8 @@ export type ExpandedFixtureFeed = {
   liveProvider: boolean;
 };
 
-function limitedSide(name: string, form: FormMark[] = []): Side {
-  return { name, short: name, pos: 0, form, xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [] };
+function limitedSide(name: string, form: FormMark[] = [], venueForm: FormMark[] = [], goals?: { scored: number; conceded: number }): Side {
+  return { name, short: name, pos: 0, form, xgFor: 0, xgAgainst: 0, gf: 0, ga: 0, played: 0, out: [], venueForm, recentGoalsFor: goals?.scored, recentGoalsAgainst: goals?.conceded };
 }
 
 function fixtureDateLabel(date: string, kickoffAt?: string | null) {
@@ -80,11 +87,11 @@ export function fixtureAsPricedMatch(fixture: ExpandedFixture): PricedMatch {
     dateLabel: fixtureDateLabel(fixture.date, fixture.kickoffAt),
     time: fixture.kickoffAt ? kickoff.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) : "—",
     venue: "Unavailable",
-    home: limitedSide(fixture.home, fixture.homeForm),
-    away: limitedSide(fixture.away, fixture.awayForm),
+    home: limitedSide(fixture.home, fixture.homeForm, fixture.homeVenueForm, fixture.homeRecentGoals),
+    away: limitedSide(fixture.away, fixture.awayForm, fixture.awayVenueForm, fixture.awayRecentGoals),
   };
   const priced = priceMatch(raw);
-  return fixture.verifiedOdds ? { ...priced, verifiedOdds: fixture.verifiedOdds, verifiedOddsSource: fixture.oddsSource } : priced;
+  return fixture.verifiedOdds ? { ...priced, verifiedOdds: fixture.verifiedOdds, verifiedOddsSource: fixture.oddsSource, verifiedOddsCheckedAt: fixture.oddsCheckedAt } : priced;
 }
 
 let cache: { at: number; feed: ExpandedFixtureFeed } | undefined;
@@ -124,7 +131,7 @@ async function loadApiFootballFixtures(from: string, through: string) {
       signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) return { fixtures: [], unavailable: [`API-Football: source returned HTTP ${response.status}`] };
-    const body = (await response.json()) as { errors?: Record<string, unknown>; response?: Array<{ fixture?: { id?: number; date?: string; status?: { short?: string } }; league?: { id?: number; name?: string; country?: string }; teams?: { home?: { name?: string }; away?: { name?: string } } }> };
+    const body = (await response.json()) as { errors?: Record<string, unknown>; response?: Array<{ fixture?: { id?: number; date?: string; status?: { short?: string } }; league?: { id?: number; name?: string; country?: string }; teams?: { home?: { id?: number; name?: string }; away?: { id?: number; name?: string } } }> };
     if (body.errors && Object.keys(body.errors).length) return { fixtures: [], unavailable: [`API-Football: ${Object.values(body.errors).join("; ")}`] };
     const fixtures: ExpandedFixture[] = [];
     for (const row of body.response ?? []) {
@@ -148,12 +155,80 @@ async function loadApiFootballFixtures(from: string, through: string) {
         sourceKind: "api-football",
         kickoffAt,
         status,
+        homeProviderId: row.teams?.home?.id,
+        awayProviderId: row.teams?.away?.id,
       });
     }
     return { fixtures, unavailable: [] as string[] };
   } catch {
     return { fixtures: [], unavailable: ["API-Football: source could not be reached"] };
   }
+}
+
+type ApiRecentRow = {
+  fixture?: { date?: string; status?: { short?: string } };
+  teams?: { home?: { id?: number }; away?: { id?: number } };
+  goals?: { home?: number | null; away?: number | null };
+};
+
+type ApiTeamForm = { form: FormMark[]; homeForm: FormMark[]; awayForm: FormMark[]; scored: number; conceded: number };
+
+async function enrichApiFootballForm(fixtures: ExpandedFixture[]) {
+  const key = env("API_FOOTBALL_KEY");
+  if (!key || !fixtures.length) return { fixtures, unavailable: [] as string[] };
+  const ids = [...new Set(fixtures.flatMap((fixture) => [fixture.homeProviderId, fixture.awayProviderId]).filter((id): id is number => typeof id === "number"))];
+  const stats = new Map<number, ApiTeamForm>();
+  const unavailable: string[] = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++];
+      try {
+        const response = await fetch(`https://v3.football.api-sports.io/fixtures?team=${id}&last=20`, { headers: { "x-apisports-key": key, Accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+        if (!response.ok) { unavailable.push(`API-Football team ${id}: HTTP ${response.status}`); continue; }
+        const body = (await response.json()) as { errors?: Record<string, unknown>; response?: ApiRecentRow[] };
+        if (body.errors && Object.keys(body.errors).length) { unavailable.push(`API-Football team ${id}: ${Object.values(body.errors).join("; ")}`); continue; }
+        const rows = (body.response ?? []).filter((row) => ["FT", "AET", "PEN"].includes(row.fixture?.status?.short ?? "") && Number.isFinite(row.goals?.home) && Number.isFinite(row.goals?.away)).sort((a, b) => String(b.fixture?.date ?? "").localeCompare(String(a.fixture?.date ?? "")));
+        const overallRows = rows.slice(0, 5);
+        const homeRows = rows.filter((row) => row.teams?.home?.id === id).slice(0, 5);
+        const awayRows = rows.filter((row) => row.teams?.away?.id === id).slice(0, 5);
+        const form: FormMark[] = [];
+        const homeForm: FormMark[] = [];
+        const awayForm: FormMark[] = [];
+        let scored = 0;
+        let conceded = 0;
+        for (const row of overallRows) {
+          const isHome = row.teams?.home?.id === id;
+          const gf = isHome ? Number(row.goals?.home) : Number(row.goals?.away);
+          const ga = isHome ? Number(row.goals?.away) : Number(row.goals?.home);
+          const mark = gf > ga ? "W" : gf === ga ? "D" : "L";
+          scored += gf;
+          conceded += ga;
+          form.push(mark);
+        }
+        for (const row of homeRows) {
+          const gf = Number(row.goals?.home);
+          const ga = Number(row.goals?.away);
+          homeForm.push(gf > ga ? "W" : gf === ga ? "D" : "L");
+        }
+        for (const row of awayRows) {
+          const gf = Number(row.goals?.away);
+          const ga = Number(row.goals?.home);
+          awayForm.push(gf > ga ? "W" : gf === ga ? "D" : "L");
+        }
+        if (overallRows.length) stats.set(id, { form: form.reverse(), homeForm: homeForm.reverse(), awayForm: awayForm.reverse(), scored, conceded });
+      } catch { unavailable.push(`API-Football team ${id}: recent results could not be reached`); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, ids.length || 1) }, () => worker()));
+  return {
+    fixtures: fixtures.map((fixture) => {
+      const home = fixture.homeProviderId ? stats.get(fixture.homeProviderId) : undefined;
+      const away = fixture.awayProviderId ? stats.get(fixture.awayProviderId) : undefined;
+      return { ...fixture, homeForm: home?.form ?? fixture.homeForm, awayForm: away?.form ?? fixture.awayForm, homeVenueForm: home?.homeForm, awayVenueForm: away?.awayForm, homeRecentGoals: home ? { scored: home.scored, conceded: home.conceded } : undefined, awayRecentGoals: away ? { scored: away.scored, conceded: away.conceded } : undefined };
+    }),
+    unavailable,
+  };
 }
 
 type BetikaScheduleRow = {
@@ -171,6 +246,7 @@ type BetikaScheduleRow = {
 async function loadBetikaPublicFixtures(from: string, through: string) {
   const fixtures: ExpandedFixture[] = [];
   const seen = new Set<string>();
+  const checkedAt = new Date().toISOString();
   try {
     for (let page = 1; page <= 8; page += 1) {
       const query = new URLSearchParams({ page: String(page), limit: "100", sport_id: "14" });
@@ -210,6 +286,7 @@ async function loadBetikaPublicFixtures(from: string, through: string) {
           status: null,
           verifiedOdds,
           oddsSource: verifiedOdds ? "Betika public 1X2" : undefined,
+          oddsCheckedAt: verifiedOdds ? checkedAt : undefined,
         });
       }
       if (rows.length < 100) break;
@@ -304,11 +381,13 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
   const from = now.toISOString().slice(0, 10);
   const tomorrow = dayAfter(from, 1);
   const through = dayAfter(from, 30);
-  const [api, odds, betika] = await Promise.all([
+  const [apiBase, odds, betika] = await Promise.all([
     loadApiFootballFixtures(from, tomorrow),
     loadOddsApiFixtures(from, tomorrow),
     loadBetikaPublicFixtures(from, through),
   ]);
+  const apiForm = await enrichApiFootballForm(apiBase.fixtures);
+  const api = { fixtures: apiForm.fixtures, unavailable: [...apiBase.unavailable, ...apiForm.unavailable] };
   const existing = existingKeys(now.getUTCFullYear());
   const sourceByFile = new Map<string, ExpandedFixture[]>();
   const recentByTeam = new Map<string, { date: string; mark: FormMark }[]>();
@@ -414,6 +493,7 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
       sourceKind: previous.sourceKind === "betika-public" || fixture.sourceKind === "betika-public" ? "betika-public" : previous.sourceKind,
       verifiedOdds: fixture.verifiedOdds ?? previous.verifiedOdds,
       oddsSource: fixture.oddsSource ?? previous.oddsSource,
+      oddsCheckedAt: fixture.oddsCheckedAt ?? previous.oddsCheckedAt,
       homeForm: (fixture.homeForm?.length ?? 0) >= (previous.homeForm?.length ?? 0) ? fixture.homeForm : previous.homeForm,
       awayForm: (fixture.awayForm?.length ?? 0) >= (previous.awayForm?.length ?? 0) ? fixture.awayForm : previous.awayForm,
     });

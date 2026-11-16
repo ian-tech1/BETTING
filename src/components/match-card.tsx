@@ -184,8 +184,10 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       <div>
         <p className="font-medium">{match.home.name}</p>
         {match.home.form.length ? <FormPills form={match.home.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
+        <p className="mt-1 text-[11px] text-muted">Home form: {match.home.venueForm?.length ? match.home.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.home.recentGoalsFor !== undefined ? `${match.home.recentGoalsFor} scored, ${match.home.recentGoalsAgainst} conceded` : "unavailable"}</p>
         <p className="mt-2 font-medium">{match.away.name}</p>
         {match.away.form.length ? <FormPills form={match.away.form} /> : <p className="mt-1 text-xs text-muted">Recent form unavailable</p>}
+        <p className="mt-1 text-[11px] text-muted">Away form: {match.away.venueForm?.length ? match.away.venueForm.join(" – ") : "unavailable"} · Last five goals: {match.away.recentGoalsFor !== undefined ? `${match.away.recentGoalsFor} scored, ${match.away.recentGoalsAgainst} conceded` : "unavailable"}</p>
         <p className="mt-2 text-sm text-muted">
           {match.home.form.length && match.away.form.length
             ? `Last five count more than the season. ${match.home.short} ${points(match.home.form)} pts, ${match.away.short} ${points(match.away.form)} pts.`
@@ -250,7 +252,7 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">2 · {match.away.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("away", away.odds, `${match.id}:away:${bookId}`)}</p></div>
         </div>
-        <p className="mt-2 text-[11px] text-muted">Odds shown from {BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"} · open the odds panel to check exact public quotes.</p>
+        <p className="mt-2 text-[11px] text-muted">Odds shown from {match.verifiedOddsSource ?? BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"}{match.verifiedOddsCheckedAt ? ` · updated ${new Date(match.verifiedOddsCheckedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" })} UTC` : " · verified quote unavailable"}.</p>
       </div>
       <details className="rounded-card border border-line bg-raised p-3">
         <summary className="cursor-pointer list-none text-sm font-medium">Advanced prediction detail</summary>
