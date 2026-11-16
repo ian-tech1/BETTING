@@ -59,16 +59,17 @@ function namedAbsences(side: Side) {
   return side.out.filter((name) => !/no new|no senior|no confirmed/i.test(name)).length;
 }
 
-function weightedEnsemble(models: PredictorModel[]): Triple {
+function weightedEnsemble(models: PredictorModel[], learnedWeights: Record<string, number> = {}): Triple {
   // Scenario stress tests are useful diagnostics, but are deliberately downweighted
   // so adding more scenarios cannot manufacture a stronger or more certain pick.
   const scenarioIds = new Set([
     "xg-only-neutral", "form-only", "goal-trend", "draw-conservative",
     "table-form-blend", "low-tempo-stress",
   ]);
-  const weightTotal = models.reduce((sum, model) => sum + (scenarioIds.has(model.id) ? 0.35 : 1), 0);
+  const modelWeight = (model: PredictorModel) => (scenarioIds.has(model.id) ? 0.35 : 1) * clamp(learnedWeights[model.id] ?? 1, 0.35, 2);
+  const weightTotal = models.reduce((sum, model) => sum + modelWeight(model), 0);
   const average = (key: keyof Triple) => models.reduce(
-    (sum, model) => sum + model.probabilities[key] * (scenarioIds.has(model.id) ? 0.35 : 1), 0,
+    (sum, model) => sum + model.probabilities[key] * modelWeight(model), 0,
   ) / Math.max(1, weightTotal);
   return { home: average("home"), draw: average("draw"), away: average("away") };
 }
@@ -415,7 +416,7 @@ function pickName(pick: keyof Triple) {
   return "Draw";
 }
 
-export function buildAdvancedReport(home: Side, away: Side): AdvancedReport {
+export function buildAdvancedReport(home: Side, away: Side, learnedWeights: Record<string, number> = {}): AdvancedReport {
   const base = baseLambdas(home, away);
   const adjusted = adjustedLambdas(home, away);
   const hAttack = shrinkRate(home.xgFor, home.played);
@@ -667,7 +668,7 @@ export function buildAdvancedReport(home: Side, away: Side): AdvancedReport {
     },
   ];
 
-  const ensemble = weightedEnsemble(models);
+  const ensemble = weightedEnsemble(models, learnedWeights);
   const pick = argmax(ensemble);
   const sortedOutcomes = Object.entries(ensemble).sort((a, b) => b[1] - a[1]);
   const outcomeMargin = sortedOutcomes[0][1] - sortedOutcomes[1][1];

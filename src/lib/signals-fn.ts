@@ -52,7 +52,7 @@ export const getPredictionLearningHistory = createServerFn({ method: "GET" }).ha
     const sql = await getSql();
     const rows = await sql<Record<string, unknown>>`
       select engine_home, engine_draw, engine_away, ai_home, ai_draw, ai_away,
-             final_home, final_draw, final_away, league, result, recorded_at, kickoff_at
+             final_home, final_draw, final_away, source_snapshot, league, result, recorded_at, kickoff_at
       from prediction_log
       where result is not null and recorded_at < kickoff_at and model_version = ${MODEL_VERSION}
       order by kickoff_at desc limit 100
@@ -69,6 +69,15 @@ export const getPredictionLearningHistory = createServerFn({ method: "GET" }).ha
       league: String(r.league),
       recordedAt: asIso(r.recorded_at),
       kickoffAt: asIso(r.kickoff_at),
+      models: (() => {
+        try {
+          const snapshot = typeof r.source_snapshot === "string" ? JSON.parse(r.source_snapshot) : r.source_snapshot;
+          const entries = Array.isArray(snapshot?.advancedModels) ? snapshot.advancedModels : [];
+          return Object.fromEntries(entries.filter((m: any) => m?.id && m?.probabilities).map((m: any) => [m.id, m.probabilities]));
+        } catch {
+          return {};
+        }
+      })(),
     }));
   } catch {
     return [];

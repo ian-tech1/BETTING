@@ -850,7 +850,7 @@ function JackpotGameCard({
       {final ? (
         <section className="mt-3 rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" aria-label="Jackpot unified final prediction">
           <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {final.pick === "home" ? "1" : final.pick === "draw" ? "2" : "3"} · {nameOf(game, final.pick)}</p>
+          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {mark(final.pick)} · {nameOf(game, final.pick)}</p>
           <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.insufficientData ? "LOW confidence" : final.tier} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
           <p className="mt-2 text-xs text-muted">Why: {final.label}. The selected result has the highest calculated probability across the three outcomes.</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">

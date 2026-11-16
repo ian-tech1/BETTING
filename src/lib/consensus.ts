@@ -6,7 +6,7 @@ import { applySignals, confidenceBand, reliabilityAdjust, type Signals } from ".
 import { adjustedLambdas } from "./engines";
 import { applyLeagueDrawPrior, type FreshnessReport } from "./analysis";
 
-export type SourceRecord = { engine: Triple; ai: Triple; final?: Triple; result: keyof Triple; league?: string; recordedAt?: string; kickoffAt?: string };
+export type SourceRecord = { engine: Triple; ai: Triple; final?: Triple; result: keyof Triple; league?: string; recordedAt?: string; kickoffAt?: string; models?: Record<string, Triple> };
 export type Color = "#10B981" | "#F59E0B" | "#EF4444" | "#06B6D4";
 
 /** Weight the statistical engine and the AI-style lab by Brier skill over the last 100 settled matches. */
@@ -18,6 +18,28 @@ export function accuracyWeights(history: SourceRecord[], window = 100) {
   const e = skill("engine");
   const a = skill("ai");
   return { engine: e / (e + a), ai: a / (e + a), sample: last.length };
+}
+
+/** Convert settled model forecasts into conservative reliability multipliers. Cold-start models remain neutral. */
+export function learnedModelWeights(history: SourceRecord[], window = 100): Record<string, number> {
+  const scores = new Map<string, { loss: number; count: number }>();
+  for (const row of history.slice(-window)) {
+    for (const [id, probabilities] of Object.entries(row.models ?? {})) {
+      const loss = (Object.keys(probabilities) as (keyof Triple)[]).reduce(
+        (sum, key) => sum + (probabilities[key] - (key === row.result ? 1 : 0)) ** 2,
+        0,
+      );
+      const current = scores.get(id) ?? { loss: 0, count: 0 };
+      scores.set(id, { loss: current.loss + loss, count: current.count + 1 });
+    }
+  }
+  const weights: Record<string, number> = {};
+  for (const [id, score] of scores) {
+    if (score.count < 5) continue;
+    const brierScore = score.loss / score.count;
+    weights[id] = Math.min(2, Math.max(0.35, 0.8 / (0.2 + brierScore)));
+  }
+  return weights;
 }
 
 export type Consensus = {
@@ -48,8 +70,8 @@ export function buildConsensus(
   opts: { odds?: Triple; history?: SourceRecord[]; league?: string; live?: boolean; dataAgeHours?: number; signals?: Signals } = {},
 ): Consensus {
   const engine = predictionFeeds(home, away);
-  const ai = buildAdvancedReport(home, away);
   const history = opts.history ?? [];
+  const ai = buildAdvancedReport(home, away, learnedModelWeights(history));
   const hasVerifiedTeamData =
     Math.min(home.played, away.played) > 0 &&
     home.form.length > 0 && away.form.length > 0 &&
