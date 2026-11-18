@@ -222,10 +222,10 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           </div>
         ))}
       </div>
-      <div className="rounded-card border border-signal/60 bg-signal/10 p-3" role="status" aria-label="AI game prediction and odds">
+      <div className="rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" role="status" aria-label="Unified AI game prediction and odds">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-signal">AI recommendation</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
             <p className="mt-1 text-lg font-semibold">FINAL AI PREDICTION: {finalNumber} · {selectionName(match, final.pick)}</p>
           </div>
           <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% probability · {final.insufficientData ? "LOW" : final.tier} confidence<br />Estimated score: {match.home.played > 0 && match.away.played > 0 ? match.score : "Baseline unavailable"}</p>
@@ -239,12 +239,12 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
               {(["home", "draw", "away"] as const).map((pick) => (
-            <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-signal bg-signal text-ink" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
+              <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
               {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · AI PICK" : ""}
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-muted">The lime outcome is the single highest-probability result. LOW confidence means the fixture had limited verified evidence.</p>
+        <p className="mt-2 text-[11px] text-red-100/80">All three outcomes are calculated independently. Only the highest-probability outcome is selected. LOW confidence means limited verified evidence.</p>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">1 · {match.home.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("home", home.odds, `${match.id}:home:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>

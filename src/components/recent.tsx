@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatOdds, pct } from "@/lib/format";
 import { actualSide, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
 import { getResultLedger, type ResultLedgerRow } from "@/lib/signals-fn";
+import { buildAdvancedReport } from "@/lib/advanced-predictors";
 import { useDesk } from "@/lib/desk-store";
 
 type ResultItem = {
@@ -20,6 +21,7 @@ type ResultItem = {
   source: string;
   jackpot: boolean;
   predictionRecorded: boolean;
+  modelResults?: { name: string; pick: "home" | "draw" | "away"; correct: boolean }[];
   match?: SettledMatch;
 };
 
@@ -40,6 +42,10 @@ function competitionCategory(league: string, code?: string) {
 
 function catalogueItem(match: SettledMatch): ResultItem {
   const result = actualSide(match);
+  const modelResults = buildAdvancedReport(match.home, match.away).models.map((model) => {
+    const pick = (["home", "draw", "away"] as const).reduce((best, side) => model.probabilities[side] > model.probabilities[best] ? side : best, "home" as "home" | "draw" | "away");
+    return { name: model.name, pick, correct: pick === result };
+  });
   return {
     id: match.id,
     date: match.playedLabel,
@@ -56,6 +62,7 @@ function catalogueItem(match: SettledMatch): ResultItem {
     source: "Built-in historical results",
     jackpot: /jackpot|betika/i.test(`${match.id} ${match.league}`),
     predictionRecorded: true,
+    modelResults,
     match,
   };
 }
@@ -77,6 +84,7 @@ function ledgerItem(row: ResultLedgerRow): ResultItem {
     source: row.resultSource ?? "Verified result feed",
     jackpot: row.jackpot,
     predictionRecorded: row.predictionRecorded,
+    modelResults: row.modelResults,
   };
 }
 
@@ -199,6 +207,12 @@ function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; boo
         <p className="font-medium">{item.home} v {item.away}</p>
         <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
         <p className={`mt-1 text-xs ${item.predictionRecorded ? "text-signal" : "text-amber-200"}`}>{item.predictionRecorded ? "Prediction frozen before kickoff" : "Score recorded; no pre-kickoff prediction was logged"}</p>
+        {item.modelResults?.length ? (
+          <details className="mt-2 rounded border border-line bg-bg/40 px-2 py-1 text-xs">
+            <summary className="cursor-pointer text-muted">Correct models: {item.modelResults.filter((model) => model.correct).length}/{item.modelResults.length}</summary>
+            <p className="mt-1 text-signal">{item.modelResults.filter((model) => model.correct).map((model) => model.name).join(", ") || "No individual model matched"}</p>
+          </details>
+        ) : null}
       </div>
       <p className={"text-sm " + (landed ? "text-signal" : "text-muted")}>
         {landed ? "Prediction landed" : "Prediction missed"}

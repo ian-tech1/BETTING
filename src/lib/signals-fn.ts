@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { KICKOFF_ISO } from "@/data/kickoffs";
 import { RECENT, actualSide, findAny } from "@/lib/price";
 import { buildConsensus } from "@/lib/consensus";
+import { buildAdvancedReport } from "@/lib/advanced-predictors";
 import type { Signals } from "@/lib/signals";
 import type { SourceRecord } from "@/lib/consensus";
 import type { Triple } from "@/lib/engines";
@@ -100,7 +101,18 @@ export type ResultLedgerRow = {
   resultSource: string | null;
   jackpot: boolean;
   predictionRecorded: boolean;
+  modelResults?: { name: string; pick: "home" | "draw" | "away"; correct: boolean }[];
 };
+
+function modelResultsFromSnapshot(snapshot: Record<string, unknown>, result: "home" | "draw" | "away") {
+  const models = Array.isArray(snapshot.advancedModels) ? snapshot.advancedModels : [];
+  return models.flatMap((model: any) => {
+    const probabilities = model?.probabilities;
+    if (!probabilities || typeof model?.name !== "string") return [];
+    const pick = (["home", "draw", "away"] as const).reduce((best, side) => probabilities[side] > probabilities[best] ? side : best, "home" as "home" | "draw" | "away");
+    return [{ name: model.name, pick, correct: pick === result }];
+  });
+}
 
 type RecentProviderResult = { id: string; home: string; away: string; league: string; kickoffAt: string; homeGoals: number; awayGoals: number; source: string };
 
@@ -253,6 +265,7 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
         resultSource: row.resultSource,
         jackpot: /jackpot|betika/i.test(`${row.matchId} ${row.league}`),
         predictionRecorded: true,
+        modelResults: modelResultsFromSnapshot(row.sourceSnapshot ?? {}, row.result!),
       }))
       .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));
     const seen = new Set(settled.flatMap((row) => [row.id, `${normalizeTeamName(row.home)}:${normalizeTeamName(row.away)}:${row.kickoffAt.slice(0, 10)}`]));
@@ -266,7 +279,11 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
         { name: result.away, short: result.away, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
         { league: result.league },
       );
-      settled.push({ id: result.id, home: result.home, away: result.away, league: result.league, kickoffAt: result.kickoffAt, recordedAt: result.kickoffAt, pick: reconstructed.pick, probabilities: reconstructed.probabilities, result: matchResult, homeGoals: result.homeGoals, awayGoals: result.awayGoals, resultSource: `${result.source} · score backfill`, jackpot: /jackpot|betika/i.test(`${result.id} ${result.league}`), predictionRecorded: false });
+      const advanced = buildAdvancedReport(
+        { name: result.home, short: result.home, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
+        { name: result.away, short: result.away, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
+      );
+      settled.push({ id: result.id, home: result.home, away: result.away, league: result.league, kickoffAt: result.kickoffAt, recordedAt: result.kickoffAt, pick: reconstructed.pick, probabilities: reconstructed.probabilities, result: matchResult, homeGoals: result.homeGoals, awayGoals: result.awayGoals, resultSource: `${result.source} · score backfill`, jackpot: /jackpot|betika/i.test(`${result.id} ${result.league}`), predictionRecorded: false, modelResults: advanced.models.map((model) => { const pick = (["home", "draw", "away"] as const).reduce((best, side) => model.probabilities[side] > model.probabilities[best] ? side : best, "home" as "home" | "draw" | "away"); return { name: model.name, pick, correct: pick === matchResult }; }) });
       seen.add(result.id); seen.add(key);
     }
     return settled.sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));

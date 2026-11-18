@@ -59,6 +59,16 @@ function namedAbsences(side: Side) {
   return side.out.filter((name) => !/no new|no senior|no confirmed/i.test(name)).length;
 }
 
+function formPoints(form: FormMark[]) {
+  return form.reduce((sum, mark) => sum + (mark === "W" ? 3 : mark === "D" ? 1 : 0), 0);
+}
+
+function venueRate(side: Side, fallback: number) {
+  const sample = side.venueForm ?? [];
+  if (!sample.length) return fallback;
+  return (sample.reduce((sum, mark) => sum + (mark === "W" ? 3 : mark === "D" ? 1 : 0), 0) / (sample.length * 3));
+}
+
 function weightedEnsemble(models: PredictorModel[], learnedWeights: Record<string, number> = {}): Triple {
   // Scenario stress tests are useful diagnostics, but are deliberately downweighted
   // so adding more scenarios cannot manufacture a stronger or more certain pick.
@@ -665,6 +675,36 @@ export function buildAdvancedReport(home: Side, away: Side, learnedWeights: Reco
       name: "Low-tempo stress test",
       method: "Reduces both expected-goal rates by 15% to test a slower-match scenario.",
       probabilities: scoreTriple(adjusted.home * 0.85, adjusted.away * 0.85, true),
+    },
+    {
+      id: "venue-form-strength",
+      name: "Venue-form strength",
+      method: "Uses the home side's home W/D/L and away side's away W/D/L as a separate venue-only signal.",
+      probabilities: scoreTriple(
+        clamp(1.05 + venueRate(home, 0.4) * 1.25, 0.35, 3.3),
+        clamp(1.05 + venueRate(away, 0.4) * 1.15, 0.25, 3.1),
+        true,
+      ),
+    },
+    {
+      id: "goal-momentum",
+      name: "Recent goal momentum",
+      method: "Blends recent scoring/conceding rates with season rates without using bookmaker prices.",
+      probabilities: scoreTriple(
+        clamp(adjusted.home * (1 + (home.recentGoalsFor ?? home.gf) / Math.max(1, home.played * 3) * 0.12), 0.35, 3.3),
+        clamp(adjusted.away * (1 + (away.recentGoalsFor ?? away.gf) / Math.max(1, away.played * 3) * 0.12), 0.25, 3.1),
+        false,
+      ),
+    },
+    {
+      id: "form-separation",
+      name: "Form separation",
+      method: "Compares weighted recent W/D/L points and applies a capped directional adjustment.",
+      probabilities: scoreTriple(
+        clamp(adjusted.home * (1 + (formPoints(home.form) - formPoints(away.form)) * 0.025), 0.35, 3.3),
+        clamp(adjusted.away * (1 - (formPoints(home.form) - formPoints(away.form)) * 0.025), 0.25, 3.1),
+        true,
+      ),
     },
   ];
 
