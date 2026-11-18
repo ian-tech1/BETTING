@@ -104,6 +104,34 @@ export type ResultLedgerRow = {
 
 type RecentProviderResult = { id: string; home: string; away: string; league: string; kickoffAt: string; homeGoals: number; awayGoals: number; source: string };
 
+async function loadEspnResults(from: Date, to: Date): Promise<RecentProviderResult[]> {
+  const leagues = [
+    ["eng.1", "EPL", "Premier League"], ["esp.1", "LAL", "La Liga"],
+    ["ger.1", "BUN", "Bundesliga"], ["ita.1", "SEA", "Serie A"],
+    ["fra.1", "FRA", "Ligue 1"], ["ned.1", "ERE", "Eredivisie"],
+  ] as const;
+  const dateRange = `${from.toISOString().slice(0, 10).replaceAll("-", "")}-${to.toISOString().slice(0, 10).replaceAll("-", "")}`;
+  const results: RecentProviderResult[] = [];
+  await Promise.all(leagues.map(async ([leagueCode, code, league]) => {
+    try {
+      const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard?dates=${dateRange}&limit=500`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return;
+      const body = await response.json() as { events?: any[] };
+      for (const event of body.events ?? []) {
+        const competition = event.competitions?.[0];
+        const status = competition?.status?.type;
+        const home = competition?.competitors?.find((team: any) => team.homeAway === "home");
+        const away = competition?.competitors?.find((team: any) => team.homeAway === "away");
+        const kickoffAt = event.date;
+        const homeGoals = Number(home?.score), awayGoals = Number(away?.score);
+        if (!kickoffAt || !home?.team?.displayName || !away?.team?.displayName || !status?.completed || !Number.isFinite(homeGoals) || !Number.isFinite(awayGoals)) continue;
+        results.push({ id: `espn-${leagueCode}-${event.id}`, home: home.team.displayName, away: away.team.displayName, league, kickoffAt: new Date(kickoffAt).toISOString(), homeGoals, awayGoals, source: `ESPN verified · ${code}` });
+      }
+    } catch { /* other verified result sources remain usable */ }
+  }));
+  return results;
+}
+
 async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
   const { env } = await import("@/lib/env.server");
   const key = env("FOOTBALL_DATA_KEY");
@@ -155,6 +183,7 @@ async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
       }
     } catch { /* the other verified sources remain usable */ }
   })));
+  results.push(...await loadEspnResults(from, to));
   return results;
 }
 

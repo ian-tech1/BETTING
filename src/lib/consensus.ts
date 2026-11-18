@@ -64,6 +64,25 @@ export type Consensus = {
 
 const TIERS = ["A", "B", "C", "PASS"] as const;
 
+function formPoints(form: Side["form"]): number {
+  return form.reduce((sum, mark) => sum + (mark === "W" ? 3 : mark === "D" ? 1 : 0), 0);
+}
+
+/** Resolve exact/near ties with fixture evidence instead of object-key order. */
+function selectFinalOutcome(probabilities: Triple, home: Side, away: Side): keyof Triple {
+  const ordered = (Object.keys(probabilities) as (keyof Triple)[]).sort((a, b) => probabilities[b] - probabilities[a]);
+  const top = ordered[0];
+  const second = ordered[1];
+  if (probabilities[top] - probabilities[second] > 0.0005) return top;
+  const evidence: Triple = {
+    home: home.xgFor - away.xgAgainst + (formPoints(home.form) - formPoints(away.form)) * 0.08 + ((home.venueForm?.filter((mark) => mark === "W").length ?? 0) - (away.venueForm?.filter((mark) => mark === "W").length ?? 0)) * 0.05 + (away.pos - home.pos) * 0.01,
+    draw: -Math.abs(home.xgFor - away.xgFor) * 0.25 - Math.abs(formPoints(home.form) - formPoints(away.form)) * 0.02,
+    away: away.xgFor - home.xgAgainst + (formPoints(away.form) - formPoints(home.form)) * 0.08 + ((away.venueForm?.filter((mark) => mark === "W").length ?? 0) - (home.venueForm?.filter((mark) => mark === "W").length ?? 0)) * 0.05 + (home.pos - away.pos) * 0.01,
+  };
+  const candidates = ordered.filter((outcome) => probabilities[top] - probabilities[outcome] <= 0.0005);
+  return candidates.sort((a, b) => evidence[b] - evidence[a])[0] ?? top;
+}
+
 export function buildConsensus(
   home: Side,
   away: Side,
@@ -118,7 +137,7 @@ export function buildConsensus(
   }
   const lam = adjustedLambdas(home, away);
   const band = confidenceBand(lam.home, lam.away);
-  const pick = argmax(probabilities);
+  const pick = selectFinalOutcome(probabilities, home, away);
   const agreement = (engine.agree / engine.core + ai.agreementRate) / 2;
   const freshness: FreshnessReport = opts.signals?.freshness ?? (hasVerifiedTeamData
     ? {
