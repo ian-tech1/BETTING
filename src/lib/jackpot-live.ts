@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { parseBetikaKickoff, sameTeam, stableFixtureId } from "@/lib/jackpot-utils";
+import { lookupVerifiedTeamForms, type TeamFormMark } from "@/lib/team-form.server";
 
 type Side = "home" | "draw" | "away";
 
@@ -12,6 +13,12 @@ export type LiveGame = {
   away: string;
   odds: Record<Side, number>;
   found: boolean;
+  homeForm?: TeamFormMark[];
+  awayForm?: TeamFormMark[];
+  homeVenueForm?: TeamFormMark[];
+  awayVenueForm?: TeamFormMark[];
+  homeRecentGoals?: { scored: number; conceded: number };
+  awayRecentGoals?: { scored: number; conceded: number };
 };
 
 type Want = { home: string; away: string };
@@ -382,15 +389,30 @@ export const refreshJackpot = createServerFn({ method: "GET" }).handler(async ()
   ]);
   const prize = betika.prize ? `KES ${Number(betika.prize).toLocaleString("en-KE")}` : "";
   const expiry = betika.expiry ?? "";
+  const allGames = [...betika.games, ...sportpesa.games, ...xbet.games];
+  const forms = await lookupVerifiedTeamForms(allGames.flatMap((game) => [game.home, game.away]));
+  const enrich = (game: LiveGame): LiveGame => {
+    const home = forms.get(game.home);
+    const away = forms.get(game.away);
+    return {
+      ...game,
+      homeForm: home?.form,
+      awayForm: away?.form,
+      homeVenueForm: home?.homeForm,
+      awayVenueForm: away?.awayForm,
+      homeRecentGoals: home ? { scored: home.scored, conceded: home.conceded } : undefined,
+      awayRecentGoals: away ? { scored: away.scored, conceded: away.conceded } : undefined,
+    };
+  };
   return {
     checked: new Date().toISOString(),
     prize,
     expiry,
-    betika: betika.games,
+    betika: betika.games.map(enrich),
     betikaStatus: betika.status,
-    sportpesa: sportpesa.games,
+    sportpesa: sportpesa.games.map(enrich),
     sportpesaStatus: sportpesa.status,
-    xbet: xbet.games,
+    xbet: xbet.games.map(enrich),
     xbetStatus: xbet.status,
   };
 });

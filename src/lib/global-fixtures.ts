@@ -4,6 +4,7 @@ import { MATCHES, priceMatch, type PricedMatch } from "@/lib/price";
 import type { FormMark, LeagueCode, RawMatch, Side } from "@/data/weekend";
 import { env } from "@/lib/env.server";
 import { parseBetikaKickoff } from "@/lib/jackpot-utils";
+import { lookupVerifiedTeamForms } from "@/lib/team-form.server";
 
 const COMPETITIONS = [
   { file: "en.1", code: "EPL", label: "English Premier League" },
@@ -551,17 +552,22 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
     })));
   }
 
-  const allFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat().map((fixture) => {
+  const rawFixtures = [...api.fixtures, ...odds.fixtures, ...betika.fixtures, ...sourceByFile.values()].flat();
+  const namesNeedingHistory = rawFixtures.filter((fixture) => !fixture.homeForm?.length || !fixture.awayForm?.length).flatMap((fixture) => [fixture.home, fixture.away]);
+  const verifiedForms = await lookupVerifiedTeamForms(namesNeedingHistory);
+  const allFixtures = rawFixtures.map((fixture) => {
     const home = recentSummary(fixture.home);
     const away = recentSummary(fixture.away);
+    const verifiedHome = verifiedForms.get(fixture.home);
+    const verifiedAway = verifiedForms.get(fixture.away);
     return {
       ...fixture,
-      homeForm: fixture.homeForm?.length ? fixture.homeForm : home.form,
-      awayForm: fixture.awayForm?.length ? fixture.awayForm : away.form,
-      homeVenueForm: fixture.homeVenueForm?.length ? fixture.homeVenueForm : home.homeForm,
-      awayVenueForm: fixture.awayVenueForm?.length ? fixture.awayVenueForm : away.awayForm,
-      homeRecentGoals: fixture.homeRecentGoals ?? home.goals,
-      awayRecentGoals: fixture.awayRecentGoals ?? away.goals,
+      homeForm: fixture.homeForm?.length ? fixture.homeForm : verifiedHome?.form ?? home.form,
+      awayForm: fixture.awayForm?.length ? fixture.awayForm : verifiedAway?.form ?? away.form,
+      homeVenueForm: fixture.homeVenueForm?.length ? fixture.homeVenueForm : verifiedHome?.homeForm ?? home.homeForm,
+      awayVenueForm: fixture.awayVenueForm?.length ? fixture.awayVenueForm : verifiedAway?.awayForm ?? away.awayForm,
+      homeRecentGoals: fixture.homeRecentGoals ?? (verifiedHome ? { scored: verifiedHome.scored, conceded: verifiedHome.conceded } : home.goals),
+      awayRecentGoals: fixture.awayRecentGoals ?? (verifiedAway ? { scored: verifiedAway.scored, conceded: verifiedAway.conceded } : away.goals),
     };
   });
   const merged = new Map<string, ExpandedFixture>();

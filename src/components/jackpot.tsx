@@ -32,6 +32,12 @@ type Game = {
   odds?: Record<Pick, number>;
   manual?: boolean;
   enteredAt?: string;
+  homeForm?: ("W" | "D" | "L")[];
+  awayForm?: ("W" | "D" | "L")[];
+  homeVenueForm?: ("W" | "D" | "L")[];
+  awayVenueForm?: ("W" | "D" | "L")[];
+  homeRecentGoals?: { scored: number; conceded: number };
+  awayRecentGoals?: { scored: number; conceded: number };
 };
 
 type ManualDraft = {
@@ -75,6 +81,12 @@ function asGames(rows: LiveGame[], book: Exclude<Book, "other">): Game[] {
       home: row.home,
       away: row.away,
       odds: row.odds,
+      homeForm: row.homeForm,
+      awayForm: row.awayForm,
+      homeVenueForm: row.homeVenueForm,
+      awayVenueForm: row.awayVenueForm,
+      homeRecentGoals: row.homeRecentGoals,
+      awayRecentGoals: row.awayRecentGoals,
     }));
 }
 
@@ -119,8 +131,8 @@ function baselineFixture(game: Game): PricedMatch {
   // Jackpot rows often do not have an exact MATCHES kickoff identity. Reuse the
   // verified team-history side when available; the old neutral fallback erased
   // all evidence and made the home-advantage prior look like a universal Home pick.
-  const home = knownTeamSide(game.home) ?? neutral(game.home);
-  const away = knownTeamSide(game.away) ?? neutral(game.away);
+  const home = gameFormSide(game, "home") ?? knownTeamSide(game.home) ?? neutral(game.home);
+  const away = gameFormSide(game, "away") ?? knownTeamSide(game.away) ?? neutral(game.away);
   return priceMatch({
     id: `baseline-${game.id}`,
     league: game.league,
@@ -714,6 +726,28 @@ function knownTeamSide(team: string) {
   return undefined;
 }
 
+function gameFormSide(game: Game, side: "home" | "away") {
+  const form = side === "home" ? game.homeForm : game.awayForm;
+  if (!form?.length) return undefined;
+  const venueForm = side === "home" ? game.homeVenueForm : game.awayVenueForm;
+  const goals = side === "home" ? game.homeRecentGoals : game.awayRecentGoals;
+  return {
+    name: side === "home" ? game.home : game.away,
+    short: side === "home" ? game.home : game.away,
+    pos: 0,
+    form,
+    xgFor: goals ? Math.max(0.15, goals.scored / Math.max(1, form.length)) : 1.35,
+    xgAgainst: goals ? Math.max(0.15, goals.conceded / Math.max(1, form.length)) : 1.35,
+    gf: goals?.scored ?? 0,
+    ga: goals?.conceded ?? 0,
+    played: form.length,
+    out: [],
+    venueForm,
+    recentGoalsFor: goals?.scored,
+    recentGoalsAgainst: goals?.conceded,
+  };
+}
+
 function looseTeamKey(value: string) {
   return value.toLowerCase().replace(/\b(the|fc|afc|sc|cf|united|city)\b/g, "").replace(/[^a-z0-9]/g, "");
 }
@@ -751,8 +785,8 @@ function JackpotGameCard({
     [labMatch],
   );
   const odds = game.odds;
-  const homeFormSide = priced?.home ?? knownTeamSide(game.home);
-  const awayFormSide = priced?.away ?? knownTeamSide(game.away);
+  const homeFormSide = priced?.home ?? gameFormSide(game, "home") ?? knownTeamSide(game.home);
+  const awayFormSide = priced?.away ?? gameFormSide(game, "away") ?? knownTeamSide(game.away);
   const displayReport = report;
   const probs = odds ? fair(odds) : null;
   const modelPick = report
