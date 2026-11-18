@@ -116,6 +116,11 @@ function baselineFixture(game: Game): PricedMatch {
     played: 0,
     out: [],
   });
+  // Jackpot rows often do not have an exact MATCHES kickoff identity. Reuse the
+  // verified team-history side when available; the old neutral fallback erased
+  // all evidence and made the home-advantage prior look like a universal Home pick.
+  const home = knownTeamSide(game.home) ?? neutral(game.home);
+  const away = knownTeamSide(game.away) ?? neutral(game.away);
   return priceMatch({
     id: `baseline-${game.id}`,
     league: game.league,
@@ -124,8 +129,8 @@ function baselineFixture(game: Game): PricedMatch {
     dateLabel: game.when,
     time: "—",
     venue: "Unavailable",
-    home: neutral(game.home),
-    away: neutral(game.away),
+    home,
+    away,
   });
 }
 

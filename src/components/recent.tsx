@@ -114,6 +114,8 @@ export function Recent() {
     ...RECENT.map(catalogueItem).filter((item) => !ledger.some((row) => row.id === item.id)),
   ].sort((a, b) => b.date.localeCompare(a.date)), [ledger]);
   const dates = useMemo(() => [...new Set(allItems.map((item) => item.date))].sort((a, b) => b.localeCompare(a)), [allItems]);
+  const isoToday = new Date().toISOString().slice(0, 10);
+  const isoYesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const categories = useMemo(() => [...new Set(allItems.map((item) => item.category))].sort(), [allItems]);
   const q = query.trim().toLowerCase();
   const rows = allItems.filter((item) => {
@@ -148,6 +150,11 @@ export function Recent() {
             <option value="ALL">All previous dates</option>
             {dates.map((date) => <option key={date} value={date}>{date}</option>)}
           </select>
+          {[ [isoToday, "Today"], [isoYesterday, "Yesterday"] ].map(([date, label]) => (
+            <button key={date} type="button" onClick={() => setSelectedDate(date)} className={`h-10 rounded-full border px-3 text-sm ${selectedDate === date ? "border-signal bg-signal text-ink" : "border-line"}`}>
+              {label}
+            </button>
+          ))}
           <select value={selectedCategory} onChange={(event) => setSelectedCategory(event.target.value)} className="h-10 rounded-full border border-line bg-surface px-3 text-sm text-fg" aria-label="Select competition category">
             <option value="ALL">All categories</option>
             {categories.map((category) => <option key={category} value={category}>{category}</option>)}
