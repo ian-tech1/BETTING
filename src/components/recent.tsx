@@ -175,7 +175,7 @@ export function Recent() {
       {coverageGap !== null && coverageGap > 1 ? (
         <section className="rounded-card border border-amber-400/60 bg-amber-950/30 p-3 text-sm text-amber-100" aria-label="Verified result coverage warning">
           <p className="font-semibold">Verified result coverage ends at {latestVerifiedDate}</p>
-          <p className="mt-1 text-xs text-amber-100/80">Newer dates are not being invented or marked final. The football-data.org account is disabled and the API-Football daily quota is exhausted; OpenFootball is currently the available verified fallback. Restore either provider to populate later dates.</p>
+          <p className="mt-1 text-xs text-amber-100/80">Newer dates are never invented or marked final. Results now query API-Football for the latest dates and also merge football-data.org, OpenFootball, ESPN, and settled database records. A date appears only when at least one source publishes a completed score.</p>
         </section>
       ) : null}
       {rows.length === 0 ? (

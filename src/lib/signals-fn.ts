@@ -104,6 +104,47 @@ export type ResultLedgerRow = {
 
 type RecentProviderResult = { id: string; home: string; away: string; league: string; kickoffAt: string; homeGoals: number; awayGoals: number; source: string };
 
+async function loadApiFootballResults(from: Date, to: Date): Promise<RecentProviderResult[]> {
+  const { env } = await import("@/lib/env.server");
+  const key = env("API_FOOTBALL_KEY");
+  if (!key) return [];
+  const dates: string[] = [];
+  for (let cursor = new Date(to); cursor >= from; cursor.setUTCDate(cursor.getUTCDate() - 1)) {
+    dates.push(cursor.toISOString().slice(0, 10));
+  }
+  const results: RecentProviderResult[] = [];
+  await Promise.all(dates.map(async (date) => {
+    try {
+      const query = new URLSearchParams({ date, status: "FT" });
+      const response = await fetch(`https://v3.football.api-sports.io/fixtures?${query}`, {
+        headers: { "x-apisports-key": key, Accept: "application/json" },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) return;
+      const body = await response.json() as { response?: any[]; errors?: unknown };
+      for (const fixture of body.response ?? []) {
+        const homeGoals = fixture.goals?.home;
+        const awayGoals = fixture.goals?.away;
+        const home = fixture.teams?.home?.name;
+        const away = fixture.teams?.away?.name;
+        const kickoffAt = fixture.fixture?.date;
+        if (!fixture.fixture?.id || !home || !away || !kickoffAt || typeof homeGoals !== "number" || typeof awayGoals !== "number") continue;
+        results.push({
+          id: `api-football-${fixture.fixture.id}`,
+          home,
+          away,
+          league: fixture.league?.name ?? "Football",
+          kickoffAt: new Date(kickoffAt).toISOString(),
+          homeGoals,
+          awayGoals,
+          source: "API-Football verified",
+        });
+      }
+    } catch { /* preserve rows from the other verified sources */ }
+  }));
+  return results;
+}
+
 async function loadEspnResults(from: Date, to: Date): Promise<RecentProviderResult[]> {
   const leagues = [
     ["eng.1", "EPL", "Premier League"], ["esp.1", "LAL", "La Liga"],
@@ -135,20 +176,21 @@ async function loadEspnResults(from: Date, to: Date): Promise<RecentProviderResu
 async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
   const { env } = await import("@/lib/env.server");
   const key = env("FOOTBALL_DATA_KEY");
-  if (!key) return [];
+  const footballDataKey = key ?? "";
   const competitions = ["PL", "ELC", "BL1", "PD", "FL1", "SA", "DED", "PPL"];
   const to = new Date();
   // Results is a historical ledger, not an upcoming-fixture window. Keep a wide
   // rolling range so yesterday and earlier dates remain selectable after a missed sync.
   const from = new Date(Date.now() - 90 * 86400000);
-  const results: RecentProviderResult[] = [];
+  const apiFrom = new Date(Math.max(from.getTime(), to.getTime() - 14 * 86400000));
+  const results: RecentProviderResult[] = await loadApiFootballResults(apiFrom, to);
   let cursor = 0;
   const worker = async () => {
     while (cursor < competitions.length) {
       const competition = competitions[cursor++];
       try {
         const query = new URLSearchParams({ status: "FINISHED", dateFrom: from.toISOString().slice(0, 10), dateTo: to.toISOString().slice(0, 10), limit: "500" });
-        const response = await fetch(`https://api.football-data.org/v4/competitions/${competition}/matches?${query}`, { headers: { "X-Auth-Token": key, Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
+        const response = await fetch(`https://api.football-data.org/v4/competitions/${competition}/matches?${query}`, { headers: { "X-Auth-Token": footballDataKey, Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
         if (!response.ok) continue;
         const body = await response.json() as { matches?: any[] };
         for (const match of body.matches ?? []) {
@@ -159,7 +201,7 @@ async function loadRecentProviderResults(): Promise<RecentProviderResult[]> {
       } catch { /* Results page reports the available ledger even if one competition is unavailable. */ }
     }
   };
-  await Promise.all(Array.from({ length: 4 }, () => worker()));
+  if (key) await Promise.all(Array.from({ length: 4 }, () => worker()));
   // The live feeds can be empty for future-season dates or temporarily unavailable.
   // OpenFootball supplies published completed scores without inventing a result.
   const files = [
