@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --omit=dev --no-audit --no-fund",
+  "outputDirectory": ".output/public",
   "regions": ["cpt1"]
 }
