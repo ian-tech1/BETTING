@@ -2,21 +2,20 @@
 /**
  * Deploy-time database migrator (node-postgres, `pg`).
  *
- * Runs during `npm run build` — on every Vercel deploy — applying pending files
- * in ../migrations to the configured migration/runtime Postgres URL. Each file is applied in one transaction and
- * recorded in a `_migrations` table, so it runs once and is safe to re-run.
- *
- * The read is non-recursive, so the opt-in auth schema under migrations/auth/
- * is not applied to an app that never asked for sign-in.
- *
- * No hosted database URL -> skip. Local development uses the PGLite fallback;
- * production without a URL remains usable but has no persistent forecast log.
+ * Hosted builds deliberately skip this step unless RUN_DB_MIGRATIONS=1. Vercel
+ * build workers may not have IPv6/network access to a direct Supabase host;
+ * runtime storage and the explicit migration command remain available.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
 import { pendingMigrations } from "./migration-plan.mjs";
+
+if (process.env.VERCEL === "1" && process.env.RUN_DB_MIGRATIONS !== "1") {
+  console.log("[migrate] Vercel build detected; skipping hosted migration. Set RUN_DB_MIGRATIONS=1 for an explicit migration deployment.");
+  process.exit(0);
+}
 
 const databaseCandidates = [
   process.env.SUPABASE_MIGRATION_URL,
@@ -27,9 +26,7 @@ const databaseCandidates = [
 ].map((value) => value?.trim()).filter((value) => value && /^postgres(?:ql)?:/i.test(value));
 const databaseUrl = databaseCandidates[0];
 if (!databaseUrl) {
-  console.log(
-    "[migrate] No hosted Postgres URL set — skipping; production storage will be reported as unconfigured.",
-  );
+  console.log("[migrate] No hosted Postgres URL set — skipping; production storage will be reported as unconfigured.");
   process.exit(0);
 }
 
@@ -43,7 +40,6 @@ async function main() {
     console.log("[migrate] no migrations/ directory — nothing to do.");
     return;
   }
-  // An app with no schema of its own must not pay for a database connection.
   if (pendingMigrations(entries, []).length === 0) {
     console.log("[migrate] no migrations — nothing to do.");
     return;
@@ -52,29 +48,19 @@ async function main() {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10000 });
   const client = await pool.connect();
   try {
-    await client.query(
-      "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
-    );
-    const applied = (await client.query("SELECT name FROM _migrations")).rows.map(
-      (r) => r.name,
-    );
-
+    await client.query("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+    const applied = (await client.query("SELECT name FROM _migrations")).rows.map((r) => r.name);
     let count = 0;
     for (const { name } of pendingMigrations(entries, applied)) {
       const text = await readFile(join(migrationsDir, name), "utf8");
       try {
         await client.query("BEGIN");
-        // pg's simple-query protocol runs a whole multi-statement file at once.
         await client.query(text);
         await client.query("INSERT INTO _migrations (name) VALUES ($1)", [name]);
         await client.query("COMMIT");
       } catch (err) {
         console.error(`[migrate] error applying ${name}`);
-        try {
-          await client.query("ROLLBACK");
-        } catch {
-          // ROLLBACK fails when the connection died — keep the original error.
-        }
+        try { await client.query("ROLLBACK"); } catch { /* connection may have died */ }
         throw err;
       }
       console.log(`[migrate] applied ${name}`);
@@ -89,7 +75,6 @@ async function main() {
 
 main().catch((err) => {
   console.error("[migrate] failed:", err?.message || err);
-  // pg errors carry the context needed to debug a bad SQL file.
   for (const key of ["code", "detail", "hint", "position", "where"]) {
     if (err?.[key] != null) console.error(`[migrate]   ${key}: ${err[key]}`);
   }

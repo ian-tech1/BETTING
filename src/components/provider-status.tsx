@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 type Status = {
   generatedAt: string;
-  providers: Array<{ id: string; name: string; configured: boolean }>;
+  providers: Array<{ id: string; name: string; configured: boolean; detail?: string }>;
   workers: Array<{ jobType: string; status: string; lastRunAt: string | null }>;
 };
 
@@ -28,12 +28,12 @@ export function ProviderStatus() {
         <div className="flex flex-wrap gap-1.5">
           {(status?.providers ?? []).map((provider) => (
             <span key={provider.id} className={`rounded-full border px-2 py-1 text-[11px] ${provider.configured ? "border-emerald-400/60 text-emerald-300" : "border-line text-muted"}`}>
-              {provider.name}: {provider.configured ? "connected" : "not configured"}
+              {provider.name}: {provider.configured ? "configured" : "not configured"}
             </span>
           ))}
         </div>
       </div>
-      <p className="mt-2 text-[11px] text-muted">Live odds are shown only from configured authorized sources with timestamps. Unavailable sources remain blank; schedule coverage is not odds coverage.</p>
+      <p className="mt-2 text-[11px] text-muted">Configured means a server-side credential is present; each provider is still checked at request time. Authentication, rate-limit and outage messages are shown without exposing secrets. Schedule coverage is not odds coverage.</p>
     </section>
   );
 }

@@ -162,7 +162,11 @@ export type AiNudge = { home: number; draw: number; away: number; note?: string 
 export function boundedNudge(n: AiNudge | null | undefined, cap = 0.04): Triple | null {
   if (!n) return null;
   const f = (x: number) => (Number.isFinite(x) ? clamp(x, -cap, cap) : 0);
-  return { home: f(n.home), draw: f(n.draw), away: f(n.away) };
+  const raw = { home: f(n.home), draw: f(n.draw), away: f(n.away) };
+  const largest = Math.max(Math.abs(raw.home), Math.abs(raw.draw), Math.abs(raw.away));
+  if (largest <= cap) return raw;
+  const scale = cap / largest;
+  return { home: raw.home * scale, draw: raw.draw * scale, away: raw.away * scale };
 }
 
 export type Signals = {
@@ -200,7 +204,10 @@ export function applySignals(base: Triple, s: Signals | undefined, maxShift = 0.
   pull(s.h2h, 0.04, "Head to head");
   if (s.market) pull(s.market, s.dispersion !== undefined && s.dispersion > 0.08 ? 0.08 : 0.12, "Multi-bookmaker median · supporting signal");
   if (s.movement) for (const k of KEYS) out[k] += clamp(s.movement[k] * 0.5, -0.02, 0.02);
-  if (s.nudge) for (const k of KEYS) out[k] += s.nudge[k];
+  if (s.nudge) {
+    const nudge = boundedNudge(s.nudge, Math.min(0.04, maxShift * 0.35));
+    if (nudge) for (const k of KEYS) out[k] += nudge[k];
+  }
   for (const k of KEYS) out[k] = clamp(out[k], base[k] - maxShift, base[k] + maxShift);
   return { p: norm({ home: Math.max(0.005, out.home), draw: Math.max(0.005, out.draw), away: Math.max(0.005, out.away) }), notes };
 }
