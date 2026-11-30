@@ -9,7 +9,7 @@ const inPlayStatus = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "IN_PLA
 const ESPN_LEAGUES: [string, string][] = [["eng.1", "English Premier League"], ["eng.2", "English Championship"], ["esp.1", "Spanish LALIGA"], ["ger.1", "German Bundesliga"], ["ita.1", "Italian Serie A"], ["fra.1", "French Ligue 1"], ["ned.1", "Dutch Eredivisie"], ["por.1", "Portuguese Primeira Liga"], ["uefa.champions", "UEFA Champions League"], ["usa.1", "MLS"], ["mex.1", "Liga MX"], ["bra.1", "Brazilian Serie A"], ["arg.1", "Argentine Primera División"], ["col.1", "Colombian Primera A"], ["tur.1", "Turkish Süper Lig"], ["bel.1", "Belgian Pro League"], ["sco.1", "Scottish Premiership"], ["sau.1", "Saudi Pro League"], ["jpn.1", "J.League"], ["kor.1", "K League 1"], ["aus.1", "A-League"]];
 const normalize = (value: string) => value.toLowerCase().replace(/\b(fc|afc|cf|sc|the)\b/g, "").replace(/[^a-z0-9]/g, "");
 const samePair = (a: string, b: string, c: string, d: string) => normalize(a) === normalize(c) && normalize(b) === normalize(d);
-const minuteFromKickoff = (kickoffAt: string) => { const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(kickoffAt)) / 60000)); if (elapsed === 45) return { minute: 45, half: "Half-time" }; if (elapsed > 45 && elapsed < 60) return { minute: elapsed, half: "2nd half" }; if (elapsed >= 90) return { minute: elapsed, half: "Added time" }; return { minute: elapsed, half: "1st half" }; };
+const minuteFromKickoff = (kickoffAt: string) => { const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(kickoffAt)) / 60000)); if (elapsed >= 45 && elapsed <= 46) return { minute: 45, half: "Half-time" }; if (elapsed > 45 && elapsed < 60) return { minute: elapsed, half: "2nd half" }; if (elapsed >= 90) return { minute: elapsed, half: "Added time" }; return { minute: elapsed, half: "1st half" }; };
 const failureText = (provider: string, error: unknown) => {
   if (error instanceof ProviderFailure) {
     if (error.code === "quota") return `${provider}: usage quota exhausted — prices paused until the plan resets or is upgraded`;
@@ -44,7 +44,7 @@ async function oddsApi(): Promise<{ games: VerifiedLiveGame[]; error?: string }>
   for (const [sport, code, league] of SPORTS) {
     try {
       const rows = await providerGet<any[]>("The Odds API", `https://api.the-odds-api.com/v4/sports/${sport}/scores/?apiKey=${encodeURIComponent(key)}&daysFrom=1`, { Accept: "application/json" });
-      for (const row of rows) { if (row.completed || !row.commence_time || !row.home_team || !row.away_team) continue; const kickoffAt = new Date(row.commence_time).toISOString(); const clock = minuteFromKickoff(kickoffAt); const scoreFor = (name: string) => Number(row.scores?.find((score: any) => score.name === name)?.score ?? 0); games.push({ id: `odds-live-${row.id}`, league: row.sport_title ?? league, code, home: row.home_team, away: row.away_team, kickoffAt, minute: clock.minute, half: clock.half, homeScore: scoreFor(row.home_team), awayScore: scoreFor(row.away_team), sources: ["The Odds API"] }); }
+      for (const row of rows) { if (row.completed || !row.commence_time || !row.home_team || !row.away_team) continue; const kickoffAt = new Date(row.commence_time).toISOString(); const elapsed = (Date.now() - Date.parse(kickoffAt)) / 60000; if (elapsed < -2 || elapsed > 150 || !Array.isArray(row.scores) || row.scores.length < 2) continue; const clock = minuteFromKickoff(kickoffAt); const scoreFor = (name: string) => Number(row.scores?.find((score: any) => score.name === name)?.score ?? 0); games.push({ id: `odds-live-${row.id}`, league: row.sport_title ?? league, code, home: row.home_team, away: row.away_team, kickoffAt, minute: clock.minute, half: clock.half, homeScore: scoreFor(row.home_team), awayScore: scoreFor(row.away_team), sources: ["The Odds API"] }); }
     } catch (error) {
       // Quota, a rejected key and an authorisation failure are identical for
       // every competition: report once instead of naming all eight.
@@ -70,7 +70,13 @@ async function footballData(): Promise<{ games: VerifiedLiveGame[]; error?: stri
     return { games };
   } catch (error) { return { games: [], error: failureText("football-data.org", error) }; }
 }
-type EspnEvent = { id?: string; date?: string; status?: { displayClock?: string; type?: { state?: string; description?: string; shortDetail?: string } }; competitions?: Array<{ competitors?: Array<{ homeAway?: string; score?: string; team?: { displayName?: string } }> }> };
+type EspnEvent = { id?: string; date?: string; status?: { displayClock?: string; period?: number; type?: { state?: string; description?: string; shortDetail?: string; name?: string } }; competitions?: Array<{ competitors?: Array<{ homeAway?: string; score?: string; team?: { displayName?: string } }> }> };
+const espnClock = (event: EspnEvent) => {
+  const raw = event.status?.displayClock?.trim() ?? "";
+  const match = raw.match(/^(\d{1,3})(?::\d{2})?/);
+  if (match) return Number(match[1]);
+  return event.status?.period === 2 ? 46 : 1;
+};
 async function espnPublic(): Promise<{ games: VerifiedLiveGame[]; error?: string }> {
   const games: VerifiedLiveGame[] = [];
   const failures: string[] = [];
@@ -79,13 +85,12 @@ async function espnPublic(): Promise<{ games: VerifiedLiveGame[]; error?: string
       const body = await providerGet<{ events?: EspnEvent[] }>("ESPN public scoreboard", `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`, { Accept: "application/json" });
       for (const event of body.events ?? []) {
         const status = event.status?.type;
-        if (status?.state !== "in") continue;
+        if (!status || !["in", "live"].includes(status.state ?? "") || status.name === "STATUS_HALFTIME" && !status.description) continue;
         const competition = event.competitions?.[0];
         const home = competition?.competitors?.find((team) => team.homeAway === "home");
         const away = competition?.competitors?.find((team) => team.homeAway === "away");
         if (!event.id || !event.date || !home?.team?.displayName || !away?.team?.displayName) continue;
-        const parsedClock = Number.parseInt(event.status?.displayClock?.replace(/\D/g, "") ?? "", 10);
-        games.push({ id: `espn-live-${event.id}`, league: leagueName, code: `ESPN-${leagueCode}`, home: home.team.displayName, away: away.team.displayName, kickoffAt: new Date(event.date).toISOString(), minute: Number.isFinite(parsedClock) ? parsedClock : 0, half: status.description ?? status.shortDetail ?? "Live", homeScore: Number(home.score ?? 0), awayScore: Number(away.score ?? 0), sources: ["ESPN public scoreboard"] });
+        games.push({ id: `espn-live-${event.id}`, league: leagueName, code: `ESPN-${leagueCode}`, home: home.team.displayName, away: away.team.displayName, kickoffAt: new Date(event.date).toISOString(), minute: espnClock(event), half: status.description ?? status.shortDetail ?? "Live", homeScore: Number(home.score ?? 0), awayScore: Number(away.score ?? 0), sources: ["ESPN public scoreboard"] });
       }
     } catch (error) { failures.push(failureText(`ESPN ${leagueName}`, error)); }
   }));

@@ -64,7 +64,7 @@ export function LiveBoard() {
       </div>
       <div className="rounded-card border border-line bg-surface p-3 text-xs text-muted">
         <p>{feed.checkedAt ? `Checked ${new Date(feed.checkedAt).toLocaleTimeString()}` : "Checking live providers…"} · Auto-refresh every minute</p>
-        {feed.unavailable.length ? <p className="mt-1 text-amber-200">{feed.unavailable.join(" · ")}</p> : <p className="mt-1 text-signal">API-Football, The Odds API and football-data.org checked.</p>}
+        {feed.unavailable.length ? <p className="mt-1 text-amber-200">{feed.unavailable.join(" · ")}</p> : <p className="mt-1 text-signal">API-Football, The Odds API, football-data.org and ESPN public scoreboard checked.</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         {(
@@ -234,7 +234,8 @@ function neutralSide(name: string): Side {
 }
 
 function toPricedMatch(game: VerifiedLiveGame): PricedMatch {
-  const code = (["EPL", "CHP", "BUN", "LAL", "FRA", "SEA", "ERE", "POR"] as string[]).includes(game.code) ? game.code as LeagueCode : "EPL";
+  const espnCodes: Record<string, LeagueCode> = { "ESPN-eng.1": "EPL", "ESPN-eng.2": "CHP", "ESPN-esp.1": "LAL", "ESPN-ger.1": "BUN", "ESPN-ita.1": "SEA", "ESPN-fra.1": "FRA", "ESPN-ned.1": "ERE", "ESPN-por.1": "POR" };
+  const code = espnCodes[game.code] ?? ((["EPL", "CHP", "BUN", "LAL", "FRA", "SEA", "ERE", "POR"] as string[]).includes(game.code) ? game.code as LeagueCode : "EPL");
   return priceMatch({ id: game.id, league: game.league, code, day: "Midweek", dateLabel: "Live", time: "Live", venue: "Unavailable", home: neutralSide(game.home), away: neutralSide(game.away) });
 }
 
