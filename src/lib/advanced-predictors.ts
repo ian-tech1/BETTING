@@ -81,7 +81,29 @@ function weightedEnsemble(models: PredictorModel[], learnedWeights: Record<strin
   const average = (key: keyof Triple) => models.reduce(
     (sum, model) => sum + model.probabilities[key] * modelWeight(model), 0,
   ) / Math.max(1, weightTotal);
-  return { home: average("home"), draw: average("draw"), away: average("away") };
+  const mean: Triple = { home: average("home"), draw: average("draw"), away: average("away") };
+
+  // Many of these models read the same xG/form inputs, so they agree far more
+  // often than independent models would. Averaging that agreement keeps the
+  // point estimate but overstates certainty: a panel of correlated variants can
+  // report 80% where the honest number is nearer 60%. Measure the weighted
+  // dispersion and pull the average back toward a league base rate in
+  // proportion to it, capped so a genuinely one-sided match stays one-sided.
+  const deviation = (key: keyof Triple) => models.reduce(
+    (sum, model) => sum + Math.abs(model.probabilities[key] - mean[key]) * modelWeight(model), 0,
+  ) / Math.max(1, weightTotal);
+  const spread = (deviation("home") + deviation("draw") + deviation("away")) / 3;
+  const shrink = clamp(spread * 2.2, 0, 0.15);
+  const base: Triple = { home: 0.45, draw: 0.26, away: 0.29 };
+  const calibrated: Triple = {
+    home: mean.home * (1 - shrink) + base.home * shrink,
+    draw: mean.draw * (1 - shrink) + base.draw * shrink,
+    away: mean.away * (1 - shrink) + base.away * shrink,
+  };
+  const total = calibrated.home + calibrated.draw + calibrated.away;
+  return total > 0
+    ? { home: calibrated.home / total, draw: calibrated.draw / total, away: calibrated.away / total }
+    : mean;
 }
 
 function hashedSeed(input: string) {

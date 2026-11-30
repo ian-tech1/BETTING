@@ -5,6 +5,7 @@ import type { FormMark, LeagueCode, RawMatch, Side } from "@/data/weekend";
 import { env } from "@/lib/env.server";
 import { parseBetikaKickoff } from "@/lib/jackpot-utils";
 import { lookupVerifiedTeamForms } from "@/lib/team-form.server";
+import { ProviderCircuit, classifyError, classifyResponse, describeRefusal } from "@/lib/provider-health";
 
 const COMPETITIONS = [
   { file: "en.1", code: "EPL", label: "English Premier League" },
@@ -352,14 +353,24 @@ async function loadOddsApiFixtures(from: string, through: string) {
   ];
   const fixtures: ExpandedFixture[] = [];
   const unavailable: string[] = [];
+  const circuit = new ProviderCircuit();
+  let networkFailures = 0;
   let cursor = 0;
   const worker = async () => {
     while (cursor < sports.length) {
+      if (circuit.isTripped("The Odds API")) return;
       const sport = sports[cursor++];
       try {
         const query = new URLSearchParams({ apiKey: key, regions: "eu,uk", markets: "h2h", oddsFormat: "decimal" });
         const response = await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/odds/?${query}`, { signal: AbortSignal.timeout(9000) });
-        if (!response.ok) { unavailable.push(`The Odds API ${sport}: HTTP ${response.status}`); continue; }
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          const refusal = classifyResponse("The Odds API", response.status, body);
+          // An exhausted plan or a rejected key is the same answer for every
+          // competition, so stop calling and report it once.
+          if (circuit.trip(refusal)) return;
+          continue;
+        }
         const rows = (await response.json()) as Array<{ id?: string; sport_title?: string; commence_time?: string; home_team?: string; away_team?: string; bookmakers?: Array<{ title?: string; last_update?: string; markets?: Array<{ key?: string; outcomes?: Array<{ name?: string; price?: number }> }> }> }>;
         for (const row of rows) {
           if (!row.id || !row.commence_time || !row.home_team || !row.away_team) continue;
@@ -379,10 +390,17 @@ async function loadOddsApiFixtures(from: string, through: string) {
             : undefined;
           fixtures.push({ id: `odds-${row.id}`, code: `ODDS-${sport.replace(/^soccer_/, "")}`, competition: row.sport_title || sport.replace(/^soccer_/, ""), date, home: row.home_team, away: row.away_team, round: null, sourceUrl: "https://the-odds-api.com/", sourceKind: "odds-api", kickoffAt: row.commence_time, status: null, verifiedOdds, oddsSource: verifiedOdds ? `The Odds API · ${bookmaker?.title ?? "bookmaker"}` : undefined, oddsCheckedAt: verifiedOdds ? bookmaker?.last_update ?? new Date().toISOString() : undefined });
         }
-      } catch { unavailable.push(`The Odds API ${sport}: source could not be reached`); }
+      } catch (error) {
+        if (circuit.trip(classifyError("The Odds API", error))) return;
+        networkFailures += 1;
+      }
     }
   };
   await Promise.all(Array.from({ length: 4 }, () => worker()));
+  circuit.mergeInto(unavailable);
+  if (networkFailures > 0 && !circuit.isTripped("The Odds API")) {
+    unavailable.push(`The Odds API: ${networkFailures} competition request(s) could not be reached`);
+  }
   return { fixtures, unavailable };
 }
 

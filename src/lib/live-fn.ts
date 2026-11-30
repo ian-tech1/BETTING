@@ -11,7 +11,8 @@ const samePair = (a: string, b: string, c: string, d: string) => normalize(a) ==
 const minuteFromKickoff = (kickoffAt: string) => { const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(kickoffAt)) / 60000)); if (elapsed === 45) return { minute: 45, half: "Half-time" }; if (elapsed > 45 && elapsed < 60) return { minute: elapsed, half: "2nd half" }; if (elapsed >= 90) return { minute: elapsed, half: "Added time" }; return { minute: elapsed, half: "1st half" }; };
 const failureText = (provider: string, error: unknown) => {
   if (error instanceof ProviderFailure) {
-    if (error.code === "unauthorized") return `${provider}: credentials rejected (HTTP 401)`;
+    if (error.code === "quota") return `${provider}: usage quota exhausted — prices paused until the plan resets or is upgraded`;
+    if (error.code === "unauthorized") return `${provider}: API key rejected — replace the key for this provider`;
     if (error.code === "forbidden") return `${provider}: account access denied (HTTP 403)`;
     if (error.code === "rate-limited") return `${provider}: rate limit reached; retry later`;
     if (error.code === "timeout") return `${provider}: request timed out`;
@@ -25,7 +26,11 @@ async function apiFootball(): Promise<{ games: VerifiedLiveGame[]; error?: strin
   if (!key) return { games: [], error: "API-Football: key not configured" };
   try {
     const body = await providerGet<any>("API-Football", "https://v3.football.api-sports.io/fixtures?live=all", { "x-apisports-key": key, Accept: "application/json" });
-    if (Object.keys(body.errors ?? {}).length) return { games: [], error: `API-Football: ${Object.values(body.errors).join("; ")}` };
+    if (Object.keys(body.errors ?? {}).length) {
+      const detail = Object.values(body.errors).join("; ");
+      const rejected = /application key|token|key/i.test(detail);
+      return { games: [], error: rejected ? "API-Football: API key rejected — replace API_FOOTBALL_KEY" : `API-Football: ${detail}` };
+    }
     return { games: (body.response ?? []).flatMap((row: any) => { const status = row.fixture?.status?.short; const home = row.teams?.home?.name, away = row.teams?.away?.name, kickoffAt = row.fixture?.date; if (!home || !away || !kickoffAt || !inPlayStatus.has(status)) return []; return [{ id: `af-live-${row.fixture.id}`, league: row.league?.name ?? "Live football", code: String(row.league?.id ?? "LIVE"), home, away, kickoffAt: new Date(kickoffAt).toISOString(), minute: Number(row.fixture?.status?.elapsed ?? 0), half: status === "HT" ? "Half-time" : status === "2H" ? "2nd half" : status === "ET" ? "Extra time" : "1st half", homeScore: Number(row.goals?.home ?? 0), awayScore: Number(row.goals?.away ?? 0), sources: ["API-Football"] }]; }) };
   } catch (error) { return { games: [], error: failureText("API-Football", error) }; }
 }
@@ -34,13 +39,19 @@ async function oddsApi(): Promise<{ games: VerifiedLiveGame[]; error?: string }>
   const key = env("ODDS_API_KEY");
   if (!key) return { games: [], error: "The Odds API: key not configured" };
   const games: VerifiedLiveGame[] = [];
+  let unreachable = 0;
   for (const [sport, code, league] of SPORTS) {
     try {
       const rows = await providerGet<any[]>("The Odds API", `https://api.the-odds-api.com/v4/sports/${sport}/scores/?apiKey=${encodeURIComponent(key)}&daysFrom=1`, { Accept: "application/json" });
       for (const row of rows) { if (row.completed || !row.commence_time || !row.home_team || !row.away_team) continue; const kickoffAt = new Date(row.commence_time).toISOString(); const clock = minuteFromKickoff(kickoffAt); const scoreFor = (name: string) => Number(row.scores?.find((score: any) => score.name === name)?.score ?? 0); games.push({ id: `odds-live-${row.id}`, league: row.sport_title ?? league, code, home: row.home_team, away: row.away_team, kickoffAt, minute: clock.minute, half: clock.half, homeScore: scoreFor(row.home_team), awayScore: scoreFor(row.away_team), sources: ["The Odds API"] }); }
     } catch (error) {
-      const message = failureText("The Odds API", error);
-      return { games, error: message.includes("credentials rejected") ? message : `${message} (${league})` };
+      // Quota, a rejected key and an authorisation failure are identical for
+      // every competition: report once instead of naming all eight.
+      if (error instanceof ProviderFailure && ["quota", "unauthorized", "forbidden"].includes(error.code)) {
+        return { games, error: failureText("The Odds API", error) };
+      }
+      unreachable += 1;
+      if (unreachable === SPORTS.length) return { games, error: `${failureText("The Odds API", error)} (${league})` };
     }
   }
   return { games };

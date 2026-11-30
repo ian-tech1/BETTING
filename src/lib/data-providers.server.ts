@@ -1,6 +1,6 @@
 import { env } from "./env.server";
 
-export type ProviderFailureCode = "not-configured" | "unauthorized" | "forbidden" | "rate-limited" | "upstream" | "timeout" | "empty";
+export type ProviderFailureCode = "not-configured" | "unauthorized" | "quota" | "forbidden" | "rate-limited" | "upstream" | "timeout" | "empty";
 export class ProviderFailure extends Error {
   constructor(public readonly provider: string, public readonly code: ProviderFailureCode, public readonly status?: number, detail?: string) {
     super(`${provider}: ${detail ?? code}`);
@@ -22,13 +22,18 @@ export async function providerGet<T = unknown>(provider: string, url: string, he
         if (body == null) throw new ProviderFailure(provider, "empty", response.status, "empty response");
         return body as T;
       }
+      // An exhausted plan is not a bad key: The Odds API answers it with 401
+      // plus error_code OUT_OF_USAGE_CREDITS, and retrying only burns requests.
+      if (typeof body?.error_code === "string" && /credit|quota|usage/i.test(body.error_code)) {
+        throw new ProviderFailure(provider, "quota", response.status, "usage quota exhausted");
+      }
       if (response.status === 401) throw new ProviderFailure(provider, "unauthorized", 401, "invalid or rejected API key");
       if (response.status === 403) throw new ProviderFailure(provider, "forbidden", 403, "access denied for this account or endpoint");
       if (response.status === 429) throw new ProviderFailure(provider, "rate-limited", 429, "rate limit reached");
       last = new ProviderFailure(provider, "upstream", response.status, safeDetail(body?.message ?? `HTTP ${response.status}`));
       if (response.status < 500 || attempt === attempts) throw last;
     } catch (error) {
-      if (error instanceof ProviderFailure && ["unauthorized", "forbidden", "rate-limited", "empty"].includes(error.code)) throw error;
+      if (error instanceof ProviderFailure && ["unauthorized", "quota", "forbidden", "rate-limited", "empty"].includes(error.code)) throw error;
       last = error;
       if (attempt === attempts) break;
     }

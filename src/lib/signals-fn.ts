@@ -287,8 +287,12 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
       seen.add(result.id); seen.add(key);
     }
     return settled.sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));
-  } catch {
-    return [];
+  } catch (error) {
+    // This used to return [] so the Results tab looked synced while showing
+    // nothing. Surface the failure; the client already renders "sync needs
+    // attention" and keeps the bundled catalogue visible.
+    console.error("[results] ledger build failed", error);
+    throw error;
   }
 });
 
