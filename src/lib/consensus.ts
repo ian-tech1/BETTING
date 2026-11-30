@@ -68,6 +68,15 @@ function formPoints(form: Side["form"]): number {
   return form.reduce((sum, mark) => sum + (mark === "W" ? 3 : mark === "D" ? 1 : 0), 0);
 }
 
+function tieHash(home: string, away: string): number {
+  let hash = 2166136261;
+  for (const character of `${home}:${away}`) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 /** Resolve exact/near ties with fixture evidence instead of object-key order. */
 function selectFinalOutcome(probabilities: Triple, home: Side, away: Side): keyof Triple {
   const ordered = (Object.keys(probabilities) as (keyof Triple)[]).sort((a, b) => probabilities[b] - probabilities[a]);
@@ -80,7 +89,11 @@ function selectFinalOutcome(probabilities: Triple, home: Side, away: Side): keyo
     away: away.xgFor - home.xgAgainst + (formPoints(away.form) - formPoints(home.form)) * 0.08 + ((away.venueForm?.filter((mark) => mark === "W").length ?? 0) - (home.venueForm?.filter((mark) => mark === "W").length ?? 0)) * 0.05 + (home.pos - away.pos) * 0.01,
   };
   const candidates = ordered.filter((outcome) => probabilities[top] - probabilities[outcome] <= 0.0005);
-  return candidates.sort((a, b) => evidence[b] - evidence[a])[0] ?? top;
+  const byEvidence = [...candidates].sort((a, b) => evidence[b] - evidence[a]);
+  if (byEvidence.length > 1 && Math.abs(evidence[byEvidence[0]] - evidence[byEvidence[1]]) < 0.000001) {
+    return candidates[tieHash(home.name, away.name) % candidates.length] ?? top;
+  }
+  return byEvidence[0] ?? top;
 }
 
 export function buildConsensus(

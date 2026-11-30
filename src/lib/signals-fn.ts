@@ -5,7 +5,7 @@ import { buildConsensus } from "@/lib/consensus";
 import { buildAdvancedReport } from "@/lib/advanced-predictors";
 import type { Signals } from "@/lib/signals";
 import type { SourceRecord } from "@/lib/consensus";
-import type { Triple } from "@/lib/engines";
+import { argmax, type Triple } from "@/lib/engines";
 import { runBacktest, type BacktestReport } from "@/lib/backtest";
 import { normalizeTeamName } from "@/lib/jackpot-utils";
 
@@ -109,7 +109,7 @@ function modelResultsFromSnapshot(snapshot: Record<string, unknown>, result: "ho
   return models.flatMap((model: any) => {
     const probabilities = model?.probabilities;
     if (!probabilities || typeof model?.name !== "string") return [];
-    const pick = (["home", "draw", "away"] as const).reduce((best, side) => probabilities[side] > probabilities[best] ? side : best, "home" as "home" | "draw" | "away");
+    const pick = argmax(probabilities);
     return [{ name: model.name, pick, correct: pick === result }];
   });
 }
@@ -159,9 +159,16 @@ async function loadApiFootballResults(from: Date, to: Date): Promise<RecentProvi
 
 async function loadEspnResults(from: Date, to: Date): Promise<RecentProviderResult[]> {
   const leagues = [
-    ["eng.1", "EPL", "Premier League"], ["esp.1", "LAL", "La Liga"],
-    ["ger.1", "BUN", "Bundesliga"], ["ita.1", "SEA", "Serie A"],
-    ["fra.1", "FRA", "Ligue 1"], ["ned.1", "ERE", "Eredivisie"],
+    ["eng.1", "EPL", "Premier League"], ["eng.2", "CHP", "Championship"],
+    ["esp.1", "LAL", "La Liga"], ["ger.1", "BUN", "Bundesliga"],
+    ["ita.1", "SEA", "Serie A"], ["fra.1", "FRA", "Ligue 1"],
+    ["ned.1", "ERE", "Eredivisie"], ["por.1", "POR", "Primeira Liga"],
+    ["uefa.champions", "UCL", "UEFA Champions League"], ["usa.1", "MLS", "MLS"],
+    ["mex.1", "MEX", "Liga MX"], ["bra.1", "BRA", "Brazilian Serie A"],
+    ["arg.1", "ARG", "Argentine Primera División"], ["col.1", "COL", "Colombian Primera A"],
+    ["tur.1", "TUR", "Turkish Süper Lig"], ["bel.1", "BEL", "Belgian Pro League"],
+    ["sco.1", "SPL", "Scottish Premiership"], ["sau.1", "SAU", "Saudi Pro League"],
+    ["jpn.1", "J1", "J.League"], ["kor.1", "KOR", "K League 1"], ["aus.1", "AUS", "A-League"],
   ] as const;
   const dateRange = `${from.toISOString().slice(0, 10).replaceAll("-", "")}-${to.toISOString().slice(0, 10).replaceAll("-", "")}`;
   const results: RecentProviderResult[] = [];
@@ -283,7 +290,7 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
         { name: result.home, short: result.home, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
         { name: result.away, short: result.away, pos: 0, form: [], xgFor: 1.35, xgAgainst: 1.35, gf: 0, ga: 0, played: 0, out: [] },
       );
-      settled.push({ id: result.id, home: result.home, away: result.away, league: result.league, kickoffAt: result.kickoffAt, recordedAt: result.kickoffAt, pick: reconstructed.pick, probabilities: reconstructed.probabilities, result: matchResult, homeGoals: result.homeGoals, awayGoals: result.awayGoals, resultSource: `${result.source} · score backfill`, jackpot: /jackpot|betika/i.test(`${result.id} ${result.league}`), predictionRecorded: false, modelResults: advanced.models.map((model) => { const pick = (["home", "draw", "away"] as const).reduce((best, side) => model.probabilities[side] > model.probabilities[best] ? side : best, "home" as "home" | "draw" | "away"); return { name: model.name, pick, correct: pick === matchResult }; }) });
+      settled.push({ id: result.id, home: result.home, away: result.away, league: result.league, kickoffAt: result.kickoffAt, recordedAt: result.kickoffAt, pick: reconstructed.pick, probabilities: reconstructed.probabilities, result: matchResult, homeGoals: result.homeGoals, awayGoals: result.awayGoals, resultSource: `${result.source} · score backfill`, jackpot: /jackpot|betika/i.test(`${result.id} ${result.league}`), predictionRecorded: false, modelResults: advanced.models.map((model) => { const pick = argmax(model.probabilities); return { name: model.name, pick, correct: pick === matchResult }; }) });
       seen.add(result.id); seen.add(key);
     }
     return settled.sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));

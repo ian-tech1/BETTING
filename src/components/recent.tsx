@@ -3,6 +3,7 @@ import { formatOdds, pct } from "@/lib/format";
 import { actualSide, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
 import { getResultLedger, type ResultLedgerRow } from "@/lib/signals-fn";
 import { buildAdvancedReport } from "@/lib/advanced-predictors";
+import { argmax } from "@/lib/engines";
 import { useDesk } from "@/lib/desk-store";
 
 type ResultItem = {
@@ -43,7 +44,7 @@ function competitionCategory(league: string, code?: string) {
 function catalogueItem(match: SettledMatch): ResultItem {
   const result = actualSide(match);
   const modelResults = buildAdvancedReport(match.home, match.away).models.map((model) => {
-    const pick = (["home", "draw", "away"] as const).reduce((best, side) => model.probabilities[side] > model.probabilities[best] ? side : best, "home" as "home" | "draw" | "away");
+    const pick = argmax(model.probabilities);
     return { name: model.name, pick, correct: pick === result };
   });
   return {
