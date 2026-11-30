@@ -6,6 +6,7 @@ export type VerifiedLiveGame = { id: string; league: string; code: string; home:
 export type LiveFeedReply = { games: VerifiedLiveGame[]; checkedAt: string; unavailable: string[] };
 const SPORTS: [string, string, string][] = [["soccer_epl", "EPL", "Premier League"], ["soccer_efl_champ", "CHP", "Championship"], ["soccer_germany_bundesliga", "BUN", "Bundesliga"], ["soccer_spain_la_liga", "LAL", "La Liga"], ["soccer_italy_serie_a", "SEA", "Serie A"], ["soccer_france_ligue_one", "FRA", "Ligue 1"], ["soccer_netherlands_eredivisie", "ERE", "Eredivisie"], ["soccer_portugal_primeira_liga", "POR", "Primeira Liga"]];
 const inPlayStatus = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "IN_PLAY"]);
+const ESPN_LEAGUES: [string, string][] = [["eng.1", "English Premier League"], ["eng.2", "English Championship"], ["esp.1", "Spanish LALIGA"], ["ger.1", "German Bundesliga"], ["ita.1", "Italian Serie A"], ["fra.1", "French Ligue 1"], ["ned.1", "Dutch Eredivisie"], ["por.1", "Portuguese Primeira Liga"], ["uefa.champions", "UEFA Champions League"]];
 const normalize = (value: string) => value.toLowerCase().replace(/\b(fc|afc|cf|sc|the)\b/g, "").replace(/[^a-z0-9]/g, "");
 const samePair = (a: string, b: string, c: string, d: string) => normalize(a) === normalize(c) && normalize(b) === normalize(d);
 const minuteFromKickoff = (kickoffAt: string) => { const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(kickoffAt)) / 60000)); if (elapsed === 45) return { minute: 45, half: "Half-time" }; if (elapsed > 45 && elapsed < 60) return { minute: elapsed, half: "2nd half" }; if (elapsed >= 90) return { minute: elapsed, half: "Added time" }; return { minute: elapsed, half: "1st half" }; };
@@ -69,10 +70,31 @@ async function footballData(): Promise<{ games: VerifiedLiveGame[]; error?: stri
     return { games };
   } catch (error) { return { games: [], error: failureText("football-data.org", error) }; }
 }
+type EspnEvent = { id?: string; date?: string; status?: { displayClock?: string; type?: { state?: string; description?: string; shortDetail?: string } }; competitions?: Array<{ competitors?: Array<{ homeAway?: string; score?: string; team?: { displayName?: string } }> }> };
+async function espnPublic(): Promise<{ games: VerifiedLiveGame[]; error?: string }> {
+  const games: VerifiedLiveGame[] = [];
+  const failures: string[] = [];
+  await Promise.all(ESPN_LEAGUES.map(async ([leagueCode, leagueName]) => {
+    try {
+      const body = await providerGet<{ events?: EspnEvent[] }>("ESPN public scoreboard", `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`, { Accept: "application/json" });
+      for (const event of body.events ?? []) {
+        const status = event.status?.type;
+        if (status?.state !== "in") continue;
+        const competition = event.competitions?.[0];
+        const home = competition?.competitors?.find((team) => team.homeAway === "home");
+        const away = competition?.competitors?.find((team) => team.homeAway === "away");
+        if (!event.id || !event.date || !home?.team?.displayName || !away?.team?.displayName) continue;
+        const parsedClock = Number.parseInt(event.status?.displayClock?.replace(/\D/g, "") ?? "", 10);
+        games.push({ id: `espn-live-${event.id}`, league: leagueName, code: `ESPN-${leagueCode}`, home: home.team.displayName, away: away.team.displayName, kickoffAt: new Date(event.date).toISOString(), minute: Number.isFinite(parsedClock) ? parsedClock : 0, half: status.description ?? status.shortDetail ?? "Live", homeScore: Number(home.score ?? 0), awayScore: Number(away.score ?? 0), sources: ["ESPN public scoreboard"] });
+      }
+    } catch (error) { failures.push(failureText(`ESPN ${leagueName}`, error)); }
+  }));
+  return { games, error: failures.length === ESPN_LEAGUES.length ? "ESPN public scoreboard: all league feeds were unavailable" : undefined };
+}
 
 export const getVerifiedLiveGames = createServerFn({ method: "GET" }).handler(async (): Promise<LiveFeedReply> => {
-  const [api, odds, football] = await Promise.all([apiFootball(), oddsApi(), footballData()]);
+  const [api, odds, football, espn] = await Promise.all([apiFootball(), oddsApi(), footballData(), espnPublic()]);
   const merged: VerifiedLiveGame[] = [];
-  for (const game of [...api.games, ...odds.games, ...football.games]) { const existing = merged.find((item) => samePair(item.home, item.away, game.home, game.away)); if (!existing) merged.push(game); else { existing.sources = [...new Set([...existing.sources, ...game.sources])]; if (game.sources.includes("API-Football")) Object.assign(existing, game); } }
-  return { games: merged, checkedAt: new Date().toISOString(), unavailable: [...new Set([api.error, odds.error, football.error].filter((value): value is string => Boolean(value)))] };
+  for (const game of [...api.games, ...odds.games, ...football.games, ...espn.games]) { const existing = merged.find((item) => samePair(item.home, item.away, game.home, game.away)); if (!existing) merged.push(game); else { existing.sources = [...new Set([...existing.sources, ...game.sources])]; if (game.sources.includes("API-Football")) Object.assign(existing, game); } }
+  return { games: merged, checkedAt: new Date().toISOString(), unavailable: [...new Set([api.error, odds.error, football.error, espn.error].filter((value): value is string => Boolean(value)))] };
 });
