@@ -120,16 +120,11 @@ export function buildConsensus(
   // the published pick behave like a shortest-price baseline. Keep the
   // independent engine/lab ensemble in control and use the market only as a
   // bounded corroborating signal.
-  // Unmatched Jackpot rows often have no catalogue statistics. In that case,
-  // verified 1/X/2 prices are the only fixture-specific evidence and must not
-  // be drowned out by the generic home-advantage baseline. Without prices,
-  // keep the fallback neutral between the two teams rather than defaulting Home.
-  const marketWeight = market ? (hasVerifiedTeamData ? 0.18 : 0.72) : 0;
-  const limitedPrior = !hasVerifiedTeamData
-    ? market
-      ? { home: market.home, draw: market.draw, away: market.away }
-      : { home: 0.36, draw: 0.28, away: 0.36 }
-    : withSignals.p;
+  // Market prices are context, not the forecast. Keep their influence small
+  // even when a public fixture has no team-history row, otherwise the shortest
+  // price becomes the prediction by construction.
+  const marketWeight = market ? (hasVerifiedTeamData ? 0.12 : 0.25) : 0;
+  const limitedPrior = !hasVerifiedTeamData ? { home: 0.36, draw: 0.28, away: 0.36 } : withSignals.p;
   const past = history.slice(-100).map((r) => ({ p: r.final ?? r.engine, result: r.result }));
   // Do not flatten a three-way forecast before there is enough prospective history
   // to fit calibration. Temperature > 1 moves mass toward the middle outcome,

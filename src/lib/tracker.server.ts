@@ -152,7 +152,10 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
   const sql = await getSql();
   const out: RecordSummary = { recorded: 0, alreadyLogged: 0, skipped: { noKickoff: 0, passed: 0 } };
   const previous = await loadPredictions();
-  const existing = new Set(previous.map((row) => row.matchId));
+  // Settled and already-started rows are immutable. Pending future rows may be
+  // refreshed when the model version changes, so a bad market-weighting rule
+  // does not remain frozen on the live board forever.
+  const existing = new Set(previous.filter((row) => row.result || Date.parse(row.kickoffAt) <= nowMs).map((row) => row.matchId));
   const history = previous.filter((r): r is PredictionRow & { result: Side } => !!r.result && Date.parse(r.recordedAt) < Date.parse(r.kickoffAt)).map((r) => ({
     engine: r.engine, ai: r.ai, final: r.final, result: r.result, league: r.league, recordedAt: r.recordedAt, kickoffAt: r.kickoffAt,
   }));
@@ -183,7 +186,7 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       continue;
     }
     if (existing.has(m.id)) { out.alreadyLogged++; continue; }
-    const initial = buildConsensus(m.home, m.away, { history, league: m.league });
+    const initial = buildConsensus(m.home, m.away, { history, league: m.league, odds: m.verifiedOdds });
     let signals: Signals & { used: string[] } = {
       used: [],
       notes: ["Live signal request failed; freshness gate applies."],
@@ -194,7 +197,7 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
         id: m.id, home: m.home.name, away: m.away.name, league: m.league, venue: m.venue, kickoffAt: KICKOFF_ISO[m.id] ?? kickoffAt,
       });
     } catch { /* a failed source leaves the explicit missing-data PASS in place */ }
-    const c = buildConsensus(m.home, m.away, { history, league: m.league, signals });
+    const c = buildConsensus(m.home, m.away, { history, league: m.league, signals, odds: m.verifiedOdds });
     const advanced = buildAdvancedReport(m.home, m.away);
     const sourceSnapshot = {
       observedAt: new Date(nowMs).toISOString(),
@@ -224,7 +227,14 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       values (${m.id}, ${m.home.name}, ${m.away.name}, ${m.league}, ${kickoffAt}, ${MODEL_VERSION}, ${hash}, ${JSON.stringify(sourceSnapshot)},
        ${c.engineProbs.home}, ${c.engineProbs.draw}, ${c.engineProbs.away}, ${c.aiProbs.home}, ${c.aiProbs.draw}, ${c.aiProbs.away},
        ${c.probabilities.home}, ${c.probabilities.draw}, ${c.probabilities.away}, ${c.pick}, ${c.code}, ${c.tier})
-      on conflict (match_id) do nothing returning match_id`;
+      on conflict (match_id) do update set
+        model_version = excluded.model_version, input_hash = excluded.input_hash, source_snapshot = excluded.source_snapshot,
+        engine_home = excluded.engine_home, engine_draw = excluded.engine_draw, engine_away = excluded.engine_away,
+        ai_home = excluded.ai_home, ai_draw = excluded.ai_draw, ai_away = excluded.ai_away,
+        final_home = excluded.final_home, final_draw = excluded.final_draw, final_away = excluded.final_away,
+        pick = excluded.pick, code = excluded.code, tier = excluded.tier, recorded_at = now()
+      where prediction_log.result is null and prediction_log.kickoff_at > now()
+      returning match_id`;
     if (inserted.length) out.recorded++;
     else out.alreadyLogged++;
   }
@@ -251,6 +261,31 @@ async function finishedBetween(key: string, comp: string, from: number, to: numb
   return out;
 }
 
+const ESPN_RESULT_LEAGUES = ["eng.1", "eng.2", "esp.1", "ger.1", "ita.1", "fra.1", "ned.1", "por.1", "uefa.champions", "usa.1", "mex.1", "bra.1", "arg.1", "col.1", "tur.1", "bel.1", "sco.1", "sau.1", "jpn.1", "kor.1", "aus.1"] as const;
+
+async function finishedFromEspn(from: number, to: number): Promise<FeedResult[]> {
+  const start = new Date(from).toISOString().slice(0, 10).replaceAll("-", "");
+  const end = new Date(to).toISOString().slice(0, 10).replaceAll("-", "");
+  const results: FeedResult[] = [];
+  await Promise.all(ESPN_RESULT_LEAGUES.map(async (league) => {
+    try {
+      const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${league}/scoreboard?dates=${start}-${end}&limit=500`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
+      if (!response.ok) return;
+      const body = await response.json() as { events?: any[] };
+      for (const event of body.events ?? []) {
+        const competition = event.competitions?.[0];
+        const status = competition?.status?.type ?? event.status?.type;
+        const home = competition?.competitors?.find((team: any) => team.homeAway === "home");
+        const away = competition?.competitors?.find((team: any) => team.homeAway === "away");
+        const homeGoals = Number(home?.score), awayGoals = Number(away?.score);
+        if (!event.date || !status?.completed || !home?.team?.displayName || !away?.team?.displayName || !Number.isInteger(homeGoals) || !Number.isInteger(awayGoals)) continue;
+        results.push({ home: home.team.displayName, away: away.team.displayName, utcDate: new Date(event.date).toISOString(), homeGoals, awayGoals });
+      }
+    } catch { /* another public result source may still settle the row */ }
+  }));
+  return results;
+}
+
 export type SettleSummary = { settled: number; waiting: number; note: string };
 
 /** Fills in results for logged forecasts whose match should be over. Only touches rows that still have no result. */
@@ -260,7 +295,6 @@ export async function settlePending(nowMs = Date.now()): Promise<SettleSummary> 
   const due = (await loadPredictions()).filter((r) => !r.result && Date.parse(r.kickoffAt) + 2 * 3600000 < nowMs);
   if (!due.length) return { settled: 0, waiting: 0, note: "No logged match is waiting for a result." };
   const key = env("FOOTBALL_DATA_KEY");
-  if (!key) return { settled: 0, waiting: due.length, note: "Set FOOTBALL_DATA_KEY so finished results can be fetched and these matches settled." };
   if (nowMs - lastSettleAt < MIN_GAP_MS) return { settled: 0, waiting: due.length, note: "Results were checked a moment ago; checking again shortly." };
   lastSettleAt = nowMs;
 
@@ -268,25 +302,28 @@ export async function settlePending(nowMs = Date.now()): Promise<SettleSummary> 
   const to = Math.min(nowMs, Math.max(...due.map((r) => Date.parse(r.kickoffAt))) + 2 * 86400000);
   const feed: FeedResult[] = [];
   let calls = 0;
-  for (const comp of COMPETITIONS) {
-    for (let a = from; a < to && calls < 24; a += WINDOW_MS) {
-      calls++;
-      try {
-        feed.push(...(await finishedBetween(key, comp, a, Math.min(a + WINDOW_MS - 86400000, to))));
-      } catch { /* rate limit or outage: those matches stay pending and are retried next time */ }
+  if (key) {
+    for (const comp of COMPETITIONS) {
+      for (let a = from; a < to && calls < 24; a += WINDOW_MS) {
+        calls++;
+        try {
+          feed.push(...(await finishedBetween(key, comp, a, Math.min(a + WINDOW_MS - 86400000, to))));
+        } catch { /* rate limit or outage: those matches stay pending and are retried next time */ }
+      }
     }
   }
+  feed.push(...await finishedFromEspn(from, to));
   let settled = 0;
   for (const row of due) {
     for (const f of feed) {
       const side = pairResult(row, f);
       if (!side) continue;
       const done = await sql<{ match_id: string }>`update prediction_log
-        set result = ${side}, home_goals = ${f.homeGoals}, away_goals = ${f.awayGoals}, settled_at = now(), result_source = 'football-data.org'
+        set result = ${side}, home_goals = ${f.homeGoals}, away_goals = ${f.awayGoals}, settled_at = now(), result_source = ${key ? "football-data.org or ESPN" : "ESPN public scoreboard"}
         where match_id = ${row.matchId} and result is null returning match_id`;
       if (done.length) settled++;
       break;
     }
   }
-  return { settled, waiting: due.length - settled, note: settled ? `${settled} match${settled === 1 ? "" : "es"} settled from football-data.org.` : "No matching finished results found yet." };
+  return { settled, waiting: due.length - settled, note: settled ? `${settled} match${settled === 1 ? "" : "es"} settled from verified result feeds.` : "No matching finished results found yet." };
 }

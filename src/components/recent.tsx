@@ -136,10 +136,10 @@ export function Recent() {
     return `${item.home} ${item.away} ${item.league}`.toLowerCase().includes(q);
   });
   const hit = rows.filter((item) => item.result === item.pick).length;
-  const exactScores = rows.filter((item) => item.homeGoals !== null && item.awayGoals !== null && item.match?.homeGoals === item.homeGoals && item.match?.awayGoals === item.awayGoals).length;
+  const completedScores = rows.filter((item) => item.homeGoals !== null && item.awayGoals !== null).length;
   const outcomeCounts = (['home', 'draw', 'away'] as const).map((outcome) => ({ outcome, total: rows.filter((item) => item.result === outcome).length, landed: rows.filter((item) => item.result === outcome && item.pick === outcome).length }));
   const groupedDates = [...new Set(rows.map((item) => item.date))];
-  const latestVerifiedDate = dates[0] ?? null;
+  const latestVerifiedDate = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1) ?? null;
   const coverageGap = latestVerifiedDate ? Math.floor((Date.now() - Date.parse(`${latestVerifiedDate}T23:59:59Z`)) / 86400000) : null;
 
   return (
@@ -173,7 +173,7 @@ export function Recent() {
       </div>
       <div className="grid gap-2 sm:grid-cols-4">
         <Stat label="Prediction record" value={`${hit}/${rows.length}`} detail="landed in this filter" />
-        <Stat label="Exact score" value={`${exactScores}`} detail="catalogue score matches" />
+        <Stat label="Verified scores" value={`${completedScores}`} detail="completed scores attached" />
         <Stat label="Dates covered" value={`${groupedDates.length}`} detail="completed match dates" />
         <Stat label="Last sync" value={lastSynced ? lastSynced.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"} detail={syncError ? "sync needs attention" : "verified feed check"} />
       </div>

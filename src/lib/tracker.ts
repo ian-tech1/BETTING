@@ -8,7 +8,7 @@ export const SIDES: Side[] = ["home", "draw", "away"];
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 /** Bump when the forecasting logic changes so old and new versions can be scored separately. */
-export const MODEL_VERSION = "2026-11-b-multisource";
+export const MODEL_VERSION = "2026-11-c-results-market-fix";
 
 /** One logged forecast. Everything before `result` is frozen at recording time. */
 export type PredictionRow = {
