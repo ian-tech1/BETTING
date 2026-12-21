@@ -198,6 +198,9 @@ export async function recordUpcoming(nowMs = Date.now()): Promise<RecordSummary>
       });
     } catch { /* a failed source leaves the explicit missing-data PASS in place */ }
     const c = buildConsensus(m.home, m.away, { history, league: m.league, signals, odds: m.verifiedOdds });
+    // A PASS is not a prediction: never freeze it into the log, where it
+    // would later be settled and counted as a recorded pick.
+    if (c.tier === "PASS") { out.skipped.passed++; continue; }
     const advanced = buildAdvancedReport(m.home, m.away);
     const sourceSnapshot = {
       observedAt: new Date(nowMs).toISOString(),

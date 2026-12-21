@@ -90,13 +90,13 @@ export function MatchCard({ match }: { match: PricedMatch }) {
   const shown = (isDemo ? (typed ?? currentPrice) : currentPrice) ?? Number.NaN;
   const selectedSourceName =
     match.verifiedOddsSource ??
-    oddsSource === "betika"
+    (oddsSource === "betika"
       ? "Betika public quote"
       : oddsSource === "sportpesa"
         ? "SportPesa comparison snapshot"
         : oddsSource === "manual"
           ? `manually entered ${BOOKS.find((book) => book.id === bookId)?.name ?? "bookmaker"} price`
-          : "demo estimate";
+          : "demo estimate");
   const fair = fairOdds(match.model[market]);
   const dc = doubleChance(match);
   const kick = kickoffMs(match.id);
@@ -225,12 +225,12 @@ export function MatchCard({ match }: { match: PricedMatch }) {
       <div className="rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" role="status" aria-label="Unified AI game prediction and odds">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-            <p className="mt-1 text-lg font-semibold">FINAL AI PREDICTION: {finalNumber} · {selectionName(match, final.pick)}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-300">{final.tier === "PASS" ? "No pick published" : "Unified final prediction"}</p>
+            <p className="mt-1 text-lg font-semibold">{final.tier === "PASS" ? "PASS — insufficient verified data" : `FINAL AI PREDICTION: ${finalNumber} · ${selectionName(match, final.pick)}`}</p>
           </div>
-          <p className="text-right text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% probability · {final.insufficientData ? "LOW" : final.tier} confidence<br />Estimated score: {match.home.played > 0 && match.away.played > 0 ? match.score : "Baseline unavailable"}</p>
+          <p className="text-right text-xs text-muted">{final.tier === "PASS" ? "Baseline probabilities only · not a pick" : `${Math.round(final.probabilities[final.pick] * 100)}% probability · tier ${final.tier} confidence`}<br />Estimated score: {match.home.played > 0 && match.away.played > 0 ? match.score : "Baseline unavailable"}</p>
         </div>
-        <p className="mt-2 text-xs text-muted">Why: {final.label}. The final outcome is the highest of the independently calculated Home, Draw and Away probabilities.</p>
+        <p className="mt-2 text-xs text-muted">Why: {final.label}.{final.tier === "PASS" ? " Verified team statistics, form or xG are missing, so no outcome is selected or added to your slip." : " The final outcome is the highest of the independently calculated Home, Draw and Away probabilities."}</p>
         <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px] sm:grid-cols-4">
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Agreement</p><p className="mt-1 font-semibold">{final.enginePick === final.aiPick ? "Aligned" : "Split"}</p></div>
           <div className="rounded-card border border-line bg-bg/60 px-2 py-2"><p className="text-muted">Confidence</p><p className="mt-1 font-semibold">{Math.round(final.band.stability * 100)}%</p></div>
@@ -239,18 +239,18 @@ export function MatchCard({ match }: { match: PricedMatch }) {
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
               {(["home", "draw", "away"] as const).map((pick) => (
-              <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
-              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.pick === pick ? " · AI PICK" : ""}
+              <button key={pick} type="button" onClick={() => toggleLeg(match.id, pick)} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`} aria-pressed={onSlip && final.pick === pick}>
+              {pick === "home" ? "1" : pick === "draw" ? "X" : "2"} · {pick === "home" ? match.home.short : pick === "away" ? match.away.short : "Draw"}{final.tier !== "PASS" && final.pick === pick ? " · AI PICK" : ""}
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-red-100/80">All three outcomes are calculated independently. Only the highest-probability outcome is selected. LOW confidence means limited verified evidence.</p>
+        <p className="mt-2 text-[11px] text-red-100/80">{final.tier === "PASS" ? "Baseline Home/Draw/Away probabilities are shown for context only. PASS means the evidence is too thin to publish a pick." : "All three outcomes are calculated independently. Only the highest-probability outcome is selected."}</p>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">1 · {match.home.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("home", home.odds, `${match.id}:home:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">X · Draw</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}</p></div>
           <div className="rounded-card border border-line px-2 py-2"><p className="text-muted">2 · {match.away.short}</p><p className="mt-1 text-base font-semibold tabular-nums">{show1x2("away", away.odds, `${match.id}:away:${bookId}`)}</p></div>
         </div>
-        <p className="mt-2 text-[11px] text-muted">Odds shown from {match.verifiedOddsSource ?? BOOKS.find((book) => book.id === bookId)?.name ?? "selected bookmaker"}{match.verifiedOddsCheckedAt ? ` · updated ${new Date(match.verifiedOddsCheckedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" })} UTC` : " · verified quote unavailable"}.</p>
+        <p className="mt-2 text-[11px] text-muted">{match.verifiedOddsSource ? `Odds shown from ${match.verifiedOddsSource}${match.verifiedOddsCheckedAt ? ` · updated ${new Date(match.verifiedOddsCheckedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" })} UTC` : ""}.` : "No verified quote for this fixture yet — prices stay blank until an exact source match is checked below."}</p>
       </div>
       <details className="rounded-card border border-line bg-raised p-3">
         <summary className="cursor-pointer list-none text-sm font-medium">Advanced prediction detail</summary>
@@ -438,19 +438,19 @@ export function MatchCard({ match }: { match: PricedMatch }) {
           <PriceCell
             label="1"
             price={show1x2("home", home.odds, `${match.id}:home:${bookId}`)}
-            hot={final.pick === "home"}
+            hot={final.tier !== "PASS" && final.pick === "home"}
             onClick={() => toggleLeg(match.id, "home")}
           />
           <PriceCell
             label="X"
             price={show1x2("draw", draw.odds, `${match.id}:draw:${bookId}`)}
-            hot={final.pick === "draw"}
+            hot={final.tier !== "PASS" && final.pick === "draw"}
             onClick={() => toggleLeg(match.id, "draw")}
           />
           <PriceCell
             label="2"
             price={show1x2("away", away.odds, `${match.id}:away:${bookId}`)}
-            hot={final.pick === "away"}
+            hot={final.tier !== "PASS" && final.pick === "away"}
             onClick={() => toggleLeg(match.id, "away")}
           />
         </div>

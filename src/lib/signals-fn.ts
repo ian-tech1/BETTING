@@ -271,7 +271,7 @@ export const getResultLedger = createServerFn({ method: "GET" }).handler(async (
         awayGoals: row.awayGoals,
         resultSource: row.resultSource,
         jackpot: /jackpot|betika/i.test(`${row.matchId} ${row.league}`),
-        predictionRecorded: true,
+        predictionRecorded: Date.parse(row.recordedAt) < Date.parse(row.kickoffAt),
         modelResults: modelResultsFromSnapshot(row.sourceSnapshot ?? {}, row.result!),
       }))
       .sort((a, b) => b.kickoffAt.localeCompare(a.kickoffAt));

@@ -102,7 +102,7 @@ export function Desk() {
                 if (!Number.isFinite(next) || next < 1) return;
                 setBankroll(showKes ? next / 100 : next);
               }}
-              className="w-24 bg-transparent text-right tabular-nums outline-none"
+              className="w-16 bg-transparent text-right tabular-nums outline-none sm:w-24"
               aria-label={showKes ? "Bankroll in Kenyan shillings" : "Bankroll in units"}
             />
             <button type="button" onClick={() => setShowKes(!showKes)} className="text-muted">
@@ -155,6 +155,16 @@ export function Desk() {
         {view === "recent" ? <Recent /> : null}
         {view === "slip" ? <SlipView /> : null}
         {view === "method" ? <Method /> : null}
+        <footer className="rounded-card border border-line bg-surface px-4 py-3 text-xs text-muted">
+          <p>
+            <strong className="text-fg">Responsible use:</strong> predictions are estimates, not
+            certainties, and no model can guarantee a winning bet. PASS means the verified data is
+            too thin to publish a pick. Only stake money you can afford to lose. 18+. Need help?{" "}
+            <a className="underline" href="tel:+254723278526">+254 723 278 526</a>
+            {" · "}
+            <a className="underline" href="https://wa.me/254723278526" target="_blank" rel="noreferrer">WhatsApp</a>
+          </p>
+        </footer>
       </main>
 
       <nav
@@ -171,13 +181,15 @@ export function Desk() {
                   type="button"
                   onClick={() => setView(item.id)}
                   className={
-                    "flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] " +
+                    "flex h-16 w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[10px] min-[400px]:text-[11px] " +
                     (active ? "text-signal" : "text-muted")
                   }
                 >
-                  <Icon className="size-5" />
-                  {item.short}
-                  {item.id === "slip" && legs.length > 0 ? ` ${legs.length}` : ""}
+                  <Icon className="size-5 shrink-0" />
+                  <span className="max-w-full truncate">
+                    {item.short}
+                    {item.id === "slip" && legs.length > 0 ? ` ${legs.length}` : ""}
+                  </span>
                 </button>
               </li>
             );

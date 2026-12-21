@@ -10,19 +10,19 @@ export function ConsensusBadge({ c, home, away, signalsUsed = [] }: { c: Consens
       className="rounded-card p-3"
       style={{ border: `2px solid ${c.color}`, background: `${c.color}1A` }}
       role="status"
-      aria-label={`Final prediction ${who}`}
+      aria-label={c.tier === "PASS" ? "No pick published, insufficient verified data" : `Final prediction ${who}`}
     >
       <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: c.color }}>
-        Final tip · {c.label}
+        {c.tier === "PASS" ? "No pick published" : "Final tip"} · {c.label}
       </p>
       <p className="mt-1 text-base font-semibold text-fg">
-        {`${who} (${c.pick === "home" ? "1" : c.pick === "draw" ? "X" : "2"})`}
+        {c.tier === "PASS" ? "PASS — insufficient verified data" : `${who} (${c.pick === "home" ? "1" : c.pick === "draw" ? "X" : "2"})`}
         <span className="ml-2 text-sm font-normal text-muted">
-          {Math.round(c.probabilities[c.pick] * 100)}% · tier {c.tier}{covered}
+          {c.tier === "PASS" ? "baseline probabilities only" : `${Math.round(c.probabilities[c.pick] * 100)}% · tier ${c.tier}${covered}`}
         </span>
       </p>
       <p className="mt-1 text-xs text-muted">
-        Engine said {NAME[c.enginePick]}, AI lab said {NAME[c.aiPick]}; one reconciled result is shown. Weights{" "}
+        {c.tier === "PASS" ? "Baseline leans are not published as a pick." : `Engine said ${NAME[c.enginePick]}, AI lab said ${NAME[c.aiPick]}; one reconciled result is shown.`} Weights{" "}
         {Math.round(c.weights.engine * 100)}/{Math.round(c.weights.ai * 100)} (engine/AI, last {c.weights.sample} matches).
         {c.cautions.length ? ` Cautions: ${c.cautions.join("; ")}.` : ""}
       </p>

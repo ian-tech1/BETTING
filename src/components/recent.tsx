@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatOdds, pct } from "@/lib/format";
-import { actualSide, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
+import { actualSide, kickoffMs, quoteAt, RECENT, type SettledMatch } from "@/lib/price";
+import { summariseRecordedResults } from "@/lib/result-record";
 import { getResultLedger, type ResultLedgerRow } from "@/lib/signals-fn";
 import { buildAdvancedReport } from "@/lib/advanced-predictors";
 import { argmax } from "@/lib/engines";
@@ -47,9 +48,10 @@ function catalogueItem(match: SettledMatch): ResultItem {
     const pick = argmax(model.probabilities);
     return { name: model.name, pick, correct: pick === result };
   });
+  const kickoff = kickoffMs(match.id);
   return {
     id: match.id,
-    date: match.playedLabel,
+    date: kickoff !== null ? new Date(kickoff).toISOString().slice(0, 10) : match.playedLabel,
     league: match.league,
     category: competitionCategory(match.league, match.code),
     code: match.code,
@@ -60,9 +62,11 @@ function catalogueItem(match: SettledMatch): ResultItem {
     pick: match.likely.market as ResultItem["pick"],
     probabilities: { home: match.model.home, draw: match.model.draw, away: match.model.away },
     result,
-    source: "Built-in historical results",
+    source: "Built-in historical catalogue (Nov 2026) · retrospective check only",
     jackpot: /jackpot|betika/i.test(`${match.id} ${match.league}`),
-    predictionRecorded: true,
+    // The catalogue probabilities are computed after the result is known, so
+    // they were never frozen before kickoff and must not count as a record.
+    predictionRecorded: false,
     modelResults,
     match,
   };
@@ -135,9 +139,9 @@ export function Recent() {
     if (!q) return true;
     return `${item.home} ${item.away} ${item.league}`.toLowerCase().includes(q);
   });
-  const hit = rows.filter((item) => item.result === item.pick).length;
+  const record = summariseRecordedResults(rows);
   const completedScores = rows.filter((item) => item.homeGoals !== null && item.awayGoals !== null).length;
-  const outcomeCounts = (['home', 'draw', 'away'] as const).map((outcome) => ({ outcome, total: rows.filter((item) => item.result === outcome).length, landed: rows.filter((item) => item.result === outcome && item.pick === outcome).length }));
+  const outcomeCounts = record.byOutcome;
   const groupedDates = [...new Set(rows.map((item) => item.date))];
   const latestVerifiedDate = dates.filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1) ?? null;
   const coverageGap = latestVerifiedDate ? Math.floor((Date.now() - Date.parse(`${latestVerifiedDate}T23:59:59Z`)) / 86400000) : null;
@@ -147,7 +151,7 @@ export function Recent() {
       <div>
         <h1 className="font-display text-4xl">Results</h1>
         <p className="mt-2 max-w-3xl text-pretty text-muted">
-          View every available completed result with the recorded prediction, probability and final outcome attached. Verified database results are combined with the existing historical catalogue; the system never turns an unsettled fixture into a result.
+          Completed scores from verified feeds, with a prediction attached only where one was recorded before kickoff. Score-only backfills and the Nov 2026 historical catalogue are labelled as such and never count toward the prediction record.
         </p>
         <div className="mt-4 flex flex-wrap gap-2" aria-label="Result filters">
           {(["all", "jackpot"] as const).map((value) => (
@@ -172,7 +176,7 @@ export function Recent() {
         </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-4">
-        <Stat label="Prediction record" value={`${hit}/${rows.length}`} detail="landed in this filter" />
+        <Stat label="Prediction record" value={record.recorded ? `${record.landed}/${record.recorded}` : "—"} detail={record.recorded ? `recorded pre-kickoff picks landed · ${record.scoreOnly} score-only rows excluded` : "no pre-kickoff prediction recorded in this filter yet"} />
         <Stat label="Verified scores" value={`${completedScores}`} detail="completed scores attached" />
         <Stat label="Dates covered" value={`${groupedDates.length}`} detail="completed match dates" />
         <Stat label="Last sync" value={lastSynced ? lastSynced.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"} detail={syncError ? "sync needs attention" : "verified feed check"} />
@@ -206,18 +210,22 @@ function ResultRow({ item, bookId, oddsFormat, onOpen }: { item: ResultItem; boo
       <div>
         <p className="text-sm text-muted">{item.category} · {item.league} · {item.date} · {item.jackpot ? "Jackpot result" : item.source}</p>
         <p className="font-medium">{item.home} v {item.away}</p>
-        <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
-        <p className={`mt-1 text-xs ${item.predictionRecorded ? "text-signal" : "text-amber-200"}`}>{item.predictionRecorded ? "Prediction frozen before kickoff" : "Score recorded; no pre-kickoff prediction was logged"}</p>
+        {item.predictionRecorded ? (
+          <p className="text-sm text-muted">Prediction: {sideLabel(item.pick)} ({pct(item.probabilities[item.pick])}) · Final: {sideLabel(item.result)}</p>
+        ) : (
+          <p className="text-sm text-muted">Final: {sideLabel(item.result)} · no pre-kickoff prediction recorded for this match</p>
+        )}
+        <p className={`mt-1 text-xs ${item.predictionRecorded ? "text-signal" : "text-amber-200"}`}>{item.predictionRecorded ? "Prediction frozen before kickoff" : "Score only — excluded from the prediction record"}</p>
         {item.modelResults?.length ? (
           <details className="mt-2 rounded border border-line bg-bg/40 px-2 py-1 text-xs">
-            <summary className="cursor-pointer text-muted">Correct models: {item.modelResults.filter((model) => model.correct).length}/{item.modelResults.length}</summary>
+            <summary className="cursor-pointer text-muted">{item.predictionRecorded ? "Correct models" : "Retrospective model check (not recorded)"}: {item.modelResults.filter((model) => model.correct).length}/{item.modelResults.length}</summary>
             <p className="mt-1 text-signal">{item.modelResults.filter((model) => model.correct).map((model) => model.name).join(", ") || "No individual model matched"}</p>
           </details>
         ) : null}
       </div>
-      <p className={"text-sm " + (landed ? "text-signal" : "text-muted")}>
-        {landed ? "Prediction landed" : "Prediction missed"}
-        {item.match ? <span className="mt-1 block tabular-nums text-fg">{quoteAt(item.match, bookId, item.pick).book} {formatOdds(quoteAt(item.match, bookId, item.pick).odds, oddsFormat)}</span> : <span className="mt-1 block text-xs text-muted">Verified score attached</span>}
+      <p className={"text-sm " + (item.predictionRecorded && landed ? "text-signal" : "text-muted")}>
+        {item.predictionRecorded ? (landed ? "Prediction landed" : "Prediction missed") : "Score only"}
+        {item.predictionRecorded && item.match ? <span className="mt-1 block tabular-nums text-fg">{quoteAt(item.match, bookId, item.pick).book} {formatOdds(quoteAt(item.match, bookId, item.pick).odds, oddsFormat)}</span> : <span className="mt-1 block text-xs text-muted">Verified score attached</span>}
       </p>
     </>
   );

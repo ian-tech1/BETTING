@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { BOOKS, LEAGUES, MATCHES } from "@/lib/price";
+import { BOOKS, LEAGUES } from "@/lib/price";
 import { useDesk, type LeagueFilter } from "@/lib/desk-store";
 
 const CHIP = "h-11 shrink-0 rounded-full px-4 text-sm font-medium";
@@ -73,9 +73,7 @@ export function Controls() {
               CHIP + (league === item.code ? " bg-signal text-ink" : " border border-line text-fg")
             }
           >
-            {item.code === "ALL"
-              ? `All ${MATCHES.length}`
-              : `${item.label} ${MATCHES.filter((match) => match.code === item.code).length}`}
+            {item.label}
           </button>
         ))}
       </div>

@@ -100,7 +100,7 @@ export function LiveBoard() {
       </div>
       {rows.length === 0 ? (
         <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-muted">
-          No live game in this category.
+          No verified live game in this category{feed.checkedAt ? ` as of ${new Date(feed.checkedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}` : ""}. The board stays empty rather than showing a simulated match; it refreshes every minute.
         </p>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
