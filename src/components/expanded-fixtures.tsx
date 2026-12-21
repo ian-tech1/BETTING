@@ -111,8 +111,14 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
             <p className="text-xs text-muted">
               {rows.length} games available in this window across{" "}
               {feed.competitions.filter((item) => item.count > 0).length} supported competitions,{" "}
-              {feed.from}–{feed.through}. {feed.liveProvider ? "Live provider rows are merged here first, with source labels and kickoff times." : "Configured live providers returned no rows; the public schedule fallback is shown."}
+              {feed.from}–{feed.through}. Checked {new Date(feed.checkedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC. {feed.liveProvider ? "Live provider rows are merged here first, with source labels and kickoff times." : "No live provider rows were returned; the public schedule fallback is shown and schedule-only games carry no published pick (PASS)."}
             </p>
+            {feed.unavailable.length ? (
+              <p className="text-xs text-amber-200" role="status">
+                Provider notes: {[...new Set(feed.unavailable)].slice(0, 4).join(" · ")}
+                {new Set(feed.unavailable).size > 4 ? ` · +${new Set(feed.unavailable).size - 4} more` : ""}
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2" aria-label="Game date selector">
               <span className="text-xs font-medium text-fg">Browse games:</span>
               <button type="button" onClick={() => { setSelectedDate("ALL"); setSelectedMonth("ALL"); setVisible(PAGE_SIZE); }} className="h-9 rounded-full border border-line px-3 text-xs">{window === "today-tomorrow" ? "Today + tomorrow" : "All future"}</button>
@@ -181,8 +187,8 @@ export function ExpandedFixtures({ window = "today-tomorrow" }: { window?: "toda
           {rows.length === 0 ? (
             <p className="rounded-card border border-line p-4 text-sm text-muted">
               {selectedCompetition
-                ? `No ${selectedCompetition.label} games match this filter.`
-                : "No games match this filter. Try All, Today, or Tomorrow."}
+                ? `No ${selectedCompetition.label} games match this filter for ${feed.from}–${feed.through} (checked ${new Date(feed.checkedAt).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" })}).`
+                : `No games match this filter for ${feed.from}–${feed.through}. Nothing is being invented to fill the board — try All, Today, or Tomorrow, or check again after the next provider refresh.`}
             </p>
           ) : (
             <>

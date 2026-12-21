@@ -22,4 +22,4 @@ npm test
 npm run build
 ```
 
-The bundled fixture calendar in this archive is dated 7–8 November 2026 and is now historical. Refresh the supported fixture feed before treating any match as upcoming.
+The bundled fixture calendar in this archive is dated 7–8 November 2026 and is now historical; it is labelled as a retrospective catalogue/sample wherever it appears and is never counted in the prediction record. Live, Ready and Upcoming boards are populated only from provider/schedule feeds (ESPN public scoreboard, Betika public schedule and OpenFootball need no key; API-Football, The Odds API and football-data.org activate when `API_FOOTBALL_KEY`, `ODDS_API_KEY` and `FOOTBALL_DATA_KEY` are set server-side — the UI names any provider that is not configured instead of silently showing an empty board). Accuracy counts only forecasts recorded before kickoff; score-only backfills are excluded. Predictions are estimates, not certainties: only stake money you can afford to lose. 18+.

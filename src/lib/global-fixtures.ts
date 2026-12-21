@@ -5,7 +5,7 @@ import type { FormMark, LeagueCode, RawMatch, Side } from "@/data/weekend";
 import { env } from "@/lib/env.server";
 import { parseBetikaKickoff } from "@/lib/jackpot-utils";
 import { lookupVerifiedTeamForms } from "@/lib/team-form.server";
-import { ProviderCircuit, classifyError, classifyResponse, describeRefusal } from "@/lib/provider-health";
+import { ProviderCircuit, classifyError, classifyResponse } from "@/lib/provider-health";
 
 const COMPETITIONS = [
   { file: "en.1", code: "EPL", label: "English Premier League" },
@@ -144,7 +144,7 @@ type FootballDataHistoryRow = {
 
 async function loadFootballDataHistory() {
   const key = env("FOOTBALL_DATA_KEY");
-  if (!key) return { rows: [] as FootballDataHistoryRow[], unavailable: [] as string[] };
+  if (!key) return { rows: [] as FootballDataHistoryRow[], unavailable: ["football-data.org: not configured (set FOOTBALL_DATA_KEY)"] };
   const competitions = ["PL", "ELC", "BL1", "PD", "FL1", "SA", "DED", "PPL"];
   const rows: FootballDataHistoryRow[] = [];
   const unavailable: string[] = [];
@@ -168,7 +168,7 @@ async function loadFootballDataHistory() {
 
 async function loadApiFootballFixtures(from: string, through: string) {
   const key = env("API_FOOTBALL_KEY");
-  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: [] as string[] };
+  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: ["API-Football: not configured (set API_FOOTBALL_KEY)"] };
   try {
     const query = new URLSearchParams({ from, to: through, timezone: "UTC" });
     const response = await fetch(`https://v3.football.api-sports.io/fixtures?${query}`, {
@@ -344,7 +344,7 @@ async function loadBetikaPublicFixtures(from: string, through: string) {
 
 async function loadOddsApiFixtures(from: string, through: string) {
   const key = env("ODDS_API_KEY");
-  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: [] as string[] };
+  if (!key) return { fixtures: [] as ExpandedFixture[], unavailable: ["The Odds API: not configured (set ODDS_API_KEY)"] };
   const sports = [
     "soccer_epl", "soccer_efl_champ", "soccer_germany_bundesliga", "soccer_spain_la_liga",
     "soccer_france_ligue_one", "soccer_italy_serie_a", "soccer_netherlands_eredivisie",
@@ -641,7 +641,10 @@ async function loadFeed(): Promise<ExpandedFixtureFeed> {
 }
 
 export const getExpandedFixtures = createServerFn({ method: "GET" }).handler(async () => {
-  if (cache && Date.now() - cache.at < CACHE_MS) return cache.feed;
+  // A cached feed must never survive UTC midnight: its today/tomorrow window
+  // would present yesterday's fixtures as today's.
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  if (cache && cache.feed.today === todayUtc && Date.now() - cache.at < CACHE_MS) return cache.feed;
   const feed = await loadFeed();
   if (feed.fixtures.length) cache = { at: Date.now(), feed };
   return feed;

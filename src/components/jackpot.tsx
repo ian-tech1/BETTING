@@ -150,7 +150,8 @@ function suggestedPick(game: Game): Pick | null {
   const match = modeledFixture(game) ?? baselineFixture(game);
   // The persisted auto-pick must use exactly the same reconciled consensus as
   // the red Final Prediction panel, including verified odds when available.
-  return buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory(), league: match.league }).pick;
+  const consensus = buildConsensus(match.home, match.away, { odds: game.odds, history: loadHistory(), league: match.league });
+  return consensus.tier === "PASS" ? null : consensus.pick;
 }
 
 function mergeGames(publicGames: Game[], manualRows: ManualJackpotGame[]) {
@@ -888,25 +889,25 @@ function JackpotGameCard({
       ) : null}
       {final ? (
         <section className="mt-3 rounded-card border-2 border-red-400/70 bg-red-950/30 p-3" aria-label="Jackpot unified final prediction">
-          <p className="text-xs font-semibold uppercase tracking-wide text-red-300">Unified final prediction</p>
-          <p className="mt-1 text-lg font-semibold text-fg">FINAL AI PREDICTION: {mark(final.pick)} · {nameOf(game, final.pick)}</p>
-          <p className="mt-1 text-xs text-muted">{Math.round(final.probabilities[final.pick] * 100)}% · {final.insufficientData ? "LOW confidence" : final.tier} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
-          <p className="mt-2 text-xs text-muted">Why: {final.label}. The selected result has the highest calculated probability across the three outcomes.</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-red-300">{final.tier === "PASS" ? "No pick published" : "Unified final prediction"}</p>
+          <p className="mt-1 text-lg font-semibold text-fg">{final.tier === "PASS" ? "PASS — insufficient verified data" : `FINAL AI PREDICTION: ${mark(final.pick)} · ${nameOf(game, final.pick)}`}</p>
+          <p className="mt-1 text-xs text-muted">{final.tier === "PASS" ? "Baseline probabilities only" : `${Math.round(final.probabilities[final.pick] * 100)}% · tier ${final.tier}`} · {report?.models.length ?? 0} model formulas · scoreline {finalMatch?.score ?? "—"}</p>
+          <p className="mt-2 text-xs text-muted">Why: {final.label}.{final.tier === "PASS" ? " Auto-pick leaves this game blank; choose manually only if you accept the thin evidence." : " The selected result has the highest calculated probability across the three outcomes."}</p>
           <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} aria-pressed={final.pick === pick} className={`rounded-card border px-2 py-2 ${final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>
+            {(["home", "draw", "away"] as const).map((pick) => <button key={pick} type="button" onClick={() => onPick(pick)} aria-pressed={final.tier !== "PASS" && final.pick === pick} className={`rounded-card border px-2 py-2 ${final.tier !== "PASS" && final.pick === pick ? "border-red-300 bg-red-500/30 text-red-100" : "border-line bg-bg text-muted"}`}>
               <span className="block font-semibold">{mark(pick)} · {Math.round(final.probabilities[pick] * 100)}%</span>
               <span className="block truncate">{nameOf(game, pick)}</span>
-              <span className="block text-[10px]">{final.pick === pick ? "FINAL SELECTION" : "calculated alternative"}</span>
+              <span className="block text-[10px]">{final.tier !== "PASS" && final.pick === pick ? "FINAL SELECTION" : "baseline probability"}</span>
             </button>)}
           </div>
-          <p className="mt-2 text-[11px] text-red-100/80">All three outcomes are calculated independently. Only the highest-probability outcome is selected. LOW confidence means limited verified evidence.</p>
+          <p className="mt-2 text-[11px] text-red-100/80">{final.tier === "PASS" ? "PASS means verified team data is too thin to publish a pick for this game." : "All three outcomes are calculated independently. Only the highest-probability outcome is selected."}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">
             <span>Final margin {Math.round(finalMargin * 100)} pp</span>
             <span>Home form {homeFormSide ? `${formPoints(homeFormSide.form)}/15` : "n/a"}</span>
             <span>Away form {awayFormSide ? `${formPoints(awayFormSide.form)}/15` : "n/a"}</span>
             <span>{final.enginePick === final.aiPick ? "Engine + AI aligned" : "Engine / AI split"}</span>
           </div>
-          <button type="button" onClick={() => { void navigator.clipboard?.writeText(`${game.home} v ${game.away}: ${mark(final.pick)} ${nameOf(game, final.pick)} · scoreline ${finalMatch?.score ?? "n/a"}`).then(() => setCopied(true)); }} className="mt-3 h-9 rounded-full border border-line px-3 text-xs text-fg">{copied ? "Final pick copied" : "Copy final pick"}</button>
+          {final.tier !== "PASS" ? <button type="button" onClick={() => { void navigator.clipboard?.writeText(`${game.home} v ${game.away}: ${mark(final.pick)} ${nameOf(game, final.pick)} · scoreline ${finalMatch?.score ?? "n/a"}`).then(() => setCopied(true)); }} className="mt-3 h-9 rounded-full border border-line px-3 text-xs text-fg">{copied ? "Final pick copied" : "Copy final pick"}</button> : null}
         </section>
       ) : null}
       {odds ? (

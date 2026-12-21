@@ -120,12 +120,12 @@ export function ModelMonitor() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-signal">Decision layer</p>
           <h2 id="model-monitor-title" className="mt-1 font-display text-3xl">Final call monitor</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted">The dashboard compares the two headline models against previous settled predictions, then makes one reconciled 1/X/2 call. Limited data lowers confidence rather than removing the selection.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted">The dashboard compares the two headline models against previous settled predictions. The worked sample below is the bundled historical fixture {match.home.name} v {match.away.name} ({match.dateLabel} 2026) — it is not an upcoming match or a current pick. Where verified data is missing, the desk publishes PASS instead of a selection.</p>
         </div>
-        <Badge tone={verdictTone}>{`FINAL · ${OUTCOME[consensus.pick]}${consensus.insufficientData ? " · LOW CONFIDENCE" : ""}`}</Badge>
+        <Badge tone={verdictTone}>{consensus.tier === "PASS" ? "PASS · INSUFFICIENT DATA" : `SAMPLE CALL · ${OUTCOME[consensus.pick]}`}</Badge>
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-4">
-        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Final prediction</p><p className="mt-1 text-xl font-semibold">{OUTCOME[consensus.pick]}</p><p className="mt-1 text-xs text-muted">{Math.round(consensus.probabilities[consensus.pick] * 100)}% · {consensus.insufficientData ? "LOW confidence" : `tier ${consensus.tier}`}</p></div>
+        <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Sample call (historical fixture)</p><p className="mt-1 text-xl font-semibold">{consensus.tier === "PASS" ? "PASS" : OUTCOME[consensus.pick]}</p><p className="mt-1 text-xs text-muted">{consensus.tier === "PASS" ? "insufficient verified data" : `${Math.round(consensus.probabilities[consensus.pick] * 100)}% · tier ${consensus.tier}`}</p></div>
         <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Best model now</p><p className="mt-1 text-xl font-semibold">{best}</p><p className="mt-1 text-xs text-muted">Historical weighting · {history.length} logged</p></div>
         <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Two-model check</p><p className="mt-1 text-xl font-semibold">{consensus.enginePick === consensus.aiPick ? "Aligned" : "Split"}</p><p className="mt-1 text-xs text-muted">Engine {OUTCOME[consensus.enginePick]} · AI {OUTCOME[consensus.aiPick]}</p></div>
         <div className="rounded-card border border-line bg-raised p-3"><p className="text-xs text-muted">Confidence rule</p><p className="mt-1 text-xl font-semibold">{consensus.insufficientData ? "LOW" : "Measured"}</p><p className="mt-1 text-xs text-muted">Freshness, model split, margin and stress checks</p></div>
